@@ -61,3 +61,30 @@ test("layout rejects unknown/duplicate placements, HTML image URLs and oversized
     Array.from({ length: 140 }, () => ({ kind: "text", text: "а".repeat(4000) })),
   ]) assert.throws(() => validateCalculator({ ...definition, layout: invalid }), /layout/u);
 });
+
+test("automatic groups keep independent inputs with the same caption and place shared inputs once", async () => {
+  const { automaticCalculatorLayout } = await import("../dist/calculator-presentation.js");
+  const calculator = {
+    ...definition,
+    parameters: [
+      { id: "d1", label: "D", default: 10, locked: true },
+      { id: "d2", label: "D", default: 20 },
+      { id: "k", label: "K", default: 5 },
+      { id: "unused", label: "D", default: 30 },
+    ],
+    formulas: [
+      { id: "one", expression: { op: "add", args: [{ ref: "d1" }, { ref: "k" }] } },
+      { id: "two", expression: { op: "add", args: [{ ref: "d2" }, { ref: "one" }] } },
+    ],
+    results: [{ id: "out", label: "Първи", ref: "one" }],
+  };
+  const expected = [
+    { kind: "input", ref: "d1" }, { kind: "input", ref: "k" }, { kind: "result", ref: "out" },
+    { kind: "divider" }, { kind: "input", ref: "d2" }, { kind: "result", ref: "formula:two" },
+    { kind: "input", ref: "unused" },
+  ];
+  assert.deepEqual(automaticCalculatorLayout(validateCalculator(calculator)), expected);
+  assert.deepEqual(arrangeCalculator({ ...calculator, layout: expected }), expected);
+  assert.deepEqual(automaticCalculatorLayout({ ...calculator, results: [{ ...calculator.results[0], hidden: true }] }),
+    [expected[4], expected[0], expected[1], expected[5], expected[6]]);
+});

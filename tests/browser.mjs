@@ -55,10 +55,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 1.0.4", { exact: true }).click();
+    await page.getByText("Версия 1.0.5", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 1.0.4", { exact: true }).click();
+    await page.getByText("Версия 1.0.5", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -364,9 +364,14 @@ test("статичен PWA проект, локално хранилище и р
         await page.screenshot({path: `${process.env.WORKCALC_SCREENSHOTS}/constructor.png`});
       }
       await calculatorDialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
-      const rendered = calculatorDialog.locator(".calculator-results p");
+      const rendered = calculatorDialog.locator(".calculator-inline-result");
       await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
       assert.deepEqual(await rendered.allTextContents(), expected);
+      if (count === 2) {
+        const ready = calculatorDialog.locator(".calculator-arranged");
+        assert.deepEqual(await ready.locator(":scope > :not([hidden])").evaluateAll(items => items.map(item => item.tagName)),
+          ["H3", "DIV", "DIV", "P", "HR", "DIV", "DIV", "P"]);
+      }
       await page.reload();
       await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
       await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
@@ -428,7 +433,7 @@ test("статичен PWA проект, локално хранилище и р
     };
     await addLayout("Секция");
     await layout.getByRole("textbox", { name: "Секция", exact: true }).fill("Монтаж на страницата");
-    await addLayout("Разделител");
+    assert.equal(await layout.locator('[data-kind="divider"]').count(), 1);
     await addLayout("Подзаглавие");
     await layout.getByRole("textbox", { name: "Подзаглавие", exact: true }).fill("Вертикално позициониране");
     await addLayout("Пояснение");
@@ -442,9 +447,7 @@ test("статичен PWA проект, локално хранилище и р
     const move = async (item, direction, times = 1) => {
       for (let index = 0; index < times; index++) await item.getByRole("button", { name: direction }).click();
     };
-    await move(layout.locator('[data-kind="section"]'), "Нагоре", 5);
-    await move(layout.getByRole("listitem").filter({ hasText: /^Насрещник/ }), "Нагоре");
-    await move(layout.locator('[data-kind="divider"]'), "Нагоре", 2);
+    await move(layout.locator('[data-kind="section"]'), "Нагоре", 6);
     await move(layout.locator('[data-kind="subtitle"]'), "Нагоре", 2);
     await move(layout.locator('[data-kind="text"]'), "Нагоре", 2);
     await move(layout.locator('[data-kind="image"]'), "Нагоре", 2);

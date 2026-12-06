@@ -233,10 +233,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 #calculator-content input, #calculator-content select, #calculator-content textarea { min-width: 0; max-width: 100%; }
 #calculator-content select { min-height: 44px; }
 #calculator-actions .button { max-width: 100%; }
-.calculator-inputs { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-.calculator-results { border-top: 1px solid var(--line); margin-top: .25rem; padding-top: .65rem; }
-.calculator-results h4 { margin: 0 0 .4rem; }
-.calculator-results p { font-variant-numeric: tabular-nums; }
 .calculator-copy-fallback { margin-top: .75rem; }
 
 #document-links-content { display: grid; gap: .55rem; margin-bottom: .65rem; }
@@ -401,8 +397,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .is-building .calculator-more > div { right: auto; left: 0; }
 .formula-options label { display: flex; align-items: center; min-height: 44px; font-size: .9rem; }
 .formula-options label input { width: 1.2rem; min-height: 1.2rem; margin-inline: .35rem; }
-.is-using .calculator-inputs label { grid-template-columns: minmax(0, 1fr) minmax(5rem, 32%); align-items: center; }
-.is-using .calculator-inputs input { text-align: right; }
 @media (max-width: 22rem) {
   .formula-operand { grid-template-columns: minmax(0, 1fr) 4rem 30px; }
   .formula-remove { width: 30px; }
@@ -417,7 +411,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .calculator-lock[aria-pressed="true"]::after { transform: translateX(-50%); }
 .calculator-lock:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 .calculator-number-row input[readonly], .calculator-number-row select:disabled { background: var(--surface); color: var(--muted); }
-.is-using .calculator-results p { font-size: clamp(1.25rem, 5vw, 1.65rem); font-weight: 700; line-height: 1.35; }
 .formula-operand:has(.calculator-lock) { grid-template-columns: minmax(0, 1fr) minmax(3.75rem, 24%) 44px 30px; gap: .15rem; }
 .formula-operand .formula-remove { width: 30px; }
 

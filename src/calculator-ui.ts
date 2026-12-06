@@ -1,3 +1,4 @@
+import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
@@ -113,8 +114,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       ...definition.parameters,
       ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value, locked: row.locked })),
     ];
-    const inputsSection = document.createElement("div");
-    inputsSection.className = "calculator-inputs";
     const dirty = new Map<string, number>();
     const fieldElements = new Map<string, HTMLElement>();
     const fields = inputs.map(parameter => {
@@ -200,39 +199,25 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const error = document.createElement("p");
     error.setAttribute("role", "status");
     error.hidden = true;
-    const items = arrangeCalculator(definition);
-    const ordered = definition.layout !== undefined;
-    if (!ordered) {
-      inputsSection.append(...fieldElements.values());
-      if (fields.length) form.append(inputsSection);
-    }
-    const groupedResults = document.createElement("section");
-    groupedResults.className = "calculator-results";
-    const heading = document.createElement("h4");
-    heading.textContent = "Резултати";
-    const results = document.createElement("div");
-    results.setAttribute("role", "status");
-    groupedResults.append(heading, results);
+    const items = definition.layout === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition);
+    form.classList.add("calculator-arranged");
     for (const item of items) {
-      if (item.kind === "input" || item.kind === "result") {
-        if (item.kind === "input") {
-          if (ordered) form.append(fieldElements.get(item.ref)!);
-        } else {
-          const result = document.createElement("p");
-          resultElements.set(item.ref, result);
-          if (ordered) {
-            result.className = "calculator-inline-result";
-            result.setAttribute("aria-live", "polite");
-            form.append(result);
-          } else results.append(result);
-        }
-      } else if (!("ref" in item)) form.append(layoutContent(item));
+      if (item.kind === "input") {
+        form.append(fieldElements.get(item.ref)!);
+      } else if (item.kind === "result") {
+        const result = document.createElement("p");
+        resultElements.set(item.ref, result);
+        result.className = "calculator-inline-result";
+        result.setAttribute("aria-live", "polite");
+        form.append(result);
+      } else if (!("ref" in item)) {
+        form.append(layoutContent(item));
+      }
     }
-    if (!ordered) {
-      if (!resultElements.size) results.textContent = "Няма показвани резултати.";
-      form.append(groupedResults);
-    } else {
-      form.classList.add("calculator-arranged");
+    if (!resultElements.size && definition.layout === undefined) {
+      const empty = document.createElement("p");
+      empty.textContent = "Няма показвани резултати.";
+      form.append(empty);
     }
     form.append(error);
 
@@ -247,7 +232,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           if (line) lines.push(line);
         }
         error.hidden = true;
-        onResults?.(resultClipboardText(definition.name, lines));
+        onResults?.(resultClipboardText(definition.name, definition.layout === undefined ? [...entries.values()] : lines));
         return true;
       } catch (cause) {
         for (const element of resultElements.values()) element.textContent = "—";

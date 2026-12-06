@@ -1,3 +1,4 @@
+import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
 import { arrangeCalculator, calculatorOutputs, isLayoutImage } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
@@ -78,7 +79,7 @@ function button(label: string, handler: () => void, symbol = label): HTMLButtonE
 export function editCalculatorLayout(
   definition: Calculator, previous: LayoutItem[] | undefined, report: (error: unknown) => void,
 ) {
-  const items = arrangeCalculator(definition, previous).map(item => ({ ...item }));
+  const items = (previous === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition, previous)).map(item => ({ ...item }));
   const fields = new Map([
     ...definition.parameters.map(field => [field.id, displayCaption(field.label, field.abbreviation)] as const),
     ...definition.constants.map(field => [field.id, field.id] as const),
