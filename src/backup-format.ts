@@ -1,0 +1,216 @@
+import { validateCalculator } from "./calculator.js";
+import { validateNote, noteText } from "./note-format.js";
+import type { Note } from "./note-format.js";
+import type { DocumentLink, Entry, PDFPosition, SavedCalculator } from "./storage.js";
+import type { LibrarySnapshot } from "./backup-storage.js";
+import { archivePart, digestBlob, makeStoredZIP } from "./backup-zip.js";
+import { backupZipLimits, extractZipFile, inspectZip } from "./zip.js";
+import type { ZipFile } from "./zip.js";
+
+const manifestPath = "library.json";
+const checksumPath = "library.sha256";
+const manifestLimit = 16 * 1024 * 1024;
+const format = "shopdraw-backup";
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+const checksum = /^[a-f0-9]{64}$/u;
+type PdfIndex = { id: string; size: number; sha256: string };
+type Manifest = {
+  format: typeof format;
+  version: 1;
+  createdAt: string;
+  entries: Entry[];
+  pdfs: PdfIndex[];
+  calculators: SavedCalculator[];
+  notes: { id: string; content: Note }[];
+  links: DocumentLink[];
+};
+export type BackupSummary = { date: string; size: number; folders: number; pdfs: number; calculators: number; notes: number };
+
+export class BackupError extends Error {}
+
+function invalid(detail: string): never { throw new BackupError(detail); }
+function fields(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
+  const shape = value as Record<string, unknown>;
+  if (!shape || typeof shape !== "object" || Array.isArray(shape) ||
+    required.some(key => !Object.hasOwn(shape, key)) ||
+    Object.keys(shape).some(key => !required.includes(key) && !optional.includes(key))) {
+    invalid("Невалидна структура на резервното копие.");
+  }
+  return shape;
+}
+function list(value: unknown): unknown[] {
+  if (!Array.isArray(value) || value.length > 60_000) invalid("Невалиден списък в резервното копие.");
+  return value;
+}
+function id(value: unknown): string {
+  if (typeof value !== "string" || !uuid.test(value)) invalid("Невалиден идентификатор в резервното копие.");
+  return value;
+}
+function finite(value: unknown): value is number { return typeof value === "number" && Number.isFinite(value); }
+function pageNumber(value: unknown): boolean { return finite(value) && Number.isSafeInteger(value) && value >= 1; }
+function pathFor(id: string): string { return `pdf/${id}.pdf`; }
+
+function validateManifest(value: unknown): Manifest {
+  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"]);
+  if (record.format !== format || record.version !== 1) invalid("Версията или форматът на резервното копие не се поддържа.");
+  if (typeof record.createdAt !== "string" || !Number.isFinite(Date.parse(record.createdAt)) ||
+    new Date(record.createdAt).toISOString() !== record.createdAt) invalid("Невалидна дата на резервното копие.");
+
+  const entries = new Map<string, Entry>();
+  const siblings = new Map<string | null, Set<string>>();
+  for (const raw of list(record.entries)) {
+    const row = fields(raw, ["id", "kind", "parentId", "name"], ["lastPage", "pdfPosition"]);
+    const key = id(row.id);
+    if (entries.has(key) || !["folder", "pdf", "calculator", "note"].includes(String(row.kind)) ||
+      typeof row.kind !== "string" || typeof row.name !== "string" || !row.name.trim() || row.name.length > 65_535) {
+      invalid("Невалиден или дублиран запис в библиотеката.");
+    }
+    const parentId = row.parentId === null ? null : id(row.parentId);
+    const nameKey = row.name.normalize("NFC").toLocaleLowerCase("bg");
+    let names = siblings.get(parentId);
+    if (!names) siblings.set(parentId, names = new Set());
+    if (names.has(nameKey)) invalid("Дублирано име в папка.");
+    names.add(nameKey);
+    if (Object.hasOwn(row, "lastPage") && (row.kind !== "pdf" || !pageNumber(row.lastPage))) invalid("Невалидна PDF страница.");
+    if (Object.hasOwn(row, "pdfPosition")) {
+      const pos = fields(row.pdfPosition, ["pageNumber", "left", "top", "scale"]) as PDFPosition;
+      if (row.kind !== "pdf" || !pageNumber(row.lastPage) || !pageNumber(pos.pageNumber) || !finite(pos.left) || !finite(pos.top) ||
+        (pos.scale !== "page-width" && (!finite(pos.scale) || pos.scale <= 0))) invalid("Невалидна PDF позиция.");
+    }
+    entries.set(key, row as Entry);
+  }
+
+  const checked = new Set<string>();
+  for (const row of entries.values()) {
+    let parentId = row.parentId;
+    const chain = new Set([row.id]);
+    while (parentId !== null && !checked.has(parentId)) {
+      const parent = entries.get(parentId);
+      if (parent?.kind !== "folder" || chain.has(parentId)) invalid("Невалидна или циклична структура на папките.");
+      chain.add(parentId);
+      parentId = parent.parentId;
+    }
+    for (const key of chain) {
+      if (entries.get(key)?.kind === "folder") checked.add(key);
+    }
+  }
+
+  const covered = new Set<string>();
+  function content(value: unknown, kind: Entry["kind"]): Entry {
+    const key = id(value);
+    const entry = entries.get(key);
+    if (entry?.kind !== kind || covered.has(key)) invalid("Липсващ или дублиран документ в резервното копие.");
+    covered.add(key);
+    return entry;
+  }
+  for (const raw of list(record.pdfs)) {
+    const row = fields(raw, ["id", "size", "sha256"]);
+    content(row.id, "pdf");
+    if (!finite(row.size) || !Number.isSafeInteger(row.size) || row.size < 5 ||
+      typeof row.sha256 !== "string" || !checksum.test(row.sha256)) invalid("Невалидни данни за PDF файл.");
+  }
+  for (const raw of list(record.calculators)) {
+    const row = fields(raw, ["id", "definition"]);
+    const entry = content(row.id, "calculator");
+    if (validateCalculator(row.definition).name !== entry.name) invalid("Несъответстващо име на калкулатор.");
+  }
+  for (const raw of list(record.notes)) {
+    const row = fields(raw, ["id", "content"]);
+    content(row.id, "note");
+    validateNote(row.content);
+  }
+  if ([...entries.values()].some(entry => entry.kind !== "folder" && !covered.has(entry.id))) invalid("Архивът е непълен.");
+
+  const links = new Set<string>();
+  for (const raw of list(record.links)) {
+    const row = fields(raw, ["id", "pdfId", "calculatorId"]);
+    const pdf = id(row.pdfId);
+    const calculator = id(row.calculatorId);
+    const key = `${pdf}:${calculator}`;
+    if (row.id !== key || links.has(key) || entries.get(pdf)?.kind !== "pdf" || entries.get(calculator)?.kind !== "calculator") {
+      invalid("Невалидна или дублирана връзка между документи.");
+    }
+    links.add(key);
+  }
+  return record as unknown as Manifest;
+}
+
+export async function exportBackup(
+  snapshot: LibrarySnapshot, createdAt: string, signal?: AbortSignal, progress: (done: number, total: number) => void = () => {},
+): Promise<Blob> {
+  if (snapshot.pdfs.size + 2 > backupZipLimits.records ||
+    [...snapshot.pdfs.values()].reduce((total, file) => total + file.size, 0) > backupZipLimits.archive) {
+    invalid("Библиотеката надхвърля лимита за резервен архив.");
+  }
+  let done = 0;
+  const parts = [];
+  const pdfs: PdfIndex[] = [];
+  for (const [idValue, file] of snapshot.pdfs) {
+    const part = await archivePart(pathFor(id(idValue)), file, signal);
+    parts.push(part);
+    pdfs.push({ id: idValue, size: file.size, sha256: part.sha256 });
+    progress(++done, snapshot.pdfs.size);
+  }
+  const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
+  const manifest: Manifest = {
+    format, version: 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    notes: Array.from(snapshot.notes, ([id, content]) => ({ id, content })), links: snapshot.links,
+  };
+  validateManifest(manifest);
+  const body = new Blob([JSON.stringify(manifest)], { type: "application/json" });
+  if (body.size > manifestLimit) invalid("Метаданните на архива надхвърлят 16 MiB.");
+  const indexed = await archivePart(manifestPath, body, signal);
+  const digest = await archivePart(checksumPath, new Blob([indexed.sha256 + "\n"]), signal);
+  return makeStoredZIP([indexed, digest, ...parts]);
+}
+
+export async function inspectBackup(blob: Blob, signal?: AbortSignal): Promise<{
+  manifest: Manifest; files: Map<string, ZipFile>; summary: BackupSummary;
+}> {
+  const plan = await inspectZip(blob, () => true, backupZipLimits);
+  if (plan.skipped || plan.folders.some(path => path.join("/") !== "pdf")) invalid("Архивът съдържа неочаквани записи.");
+  const files = new Map(plan.files.map(file => [file.path.join("/"), file]));
+  if (files.size !== plan.files.length) invalid("Архивът съдържа дублирани файлове.");
+  const index = files.get(manifestPath);
+  const digest = files.get(checksumPath);
+  if (!index || !digest || index.size > manifestLimit || digest.size !== 65) invalid("Липсващи или невалидни метаданни на архива.");
+  const indexBlob = await extractZipFile(blob, index, signal);
+  const digestBlobPart = await extractZipFile(blob, digest, signal);
+  const actual = await digestBlob(indexBlob, signal);
+  if (await digestBlobPart.text() !== actual.sha256 + "\n") invalid("Невалидна SHA-256 проверка на метаданните.");
+
+  let json: unknown;
+  try { json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await indexBlob.arrayBuffer())); }
+  catch { invalid("Метаданните не са валиден UTF-8 JSON."); }
+  const manifest = validateManifest(json);
+  if (files.size !== manifest.pdfs.length + 2 || manifest.pdfs.some(pdf => files.get(pathFor(pdf.id))?.size !== pdf.size)) {
+    invalid("Архивът съдържа липсващи или неочаквани PDF файлове.");
+  }
+  return { manifest, files, summary: {
+    date: manifest.createdAt, size: blob.size, folders: manifest.entries.filter(row => row.kind === "folder").length,
+    pdfs: manifest.pdfs.length, calculators: manifest.calculators.length, notes: manifest.notes.length,
+  } };
+}
+
+export async function unpackBackup(
+  archive: Blob, inspected: Awaited<ReturnType<typeof inspectBackup>>, signal?: AbortSignal,
+  progress: (done: number, total: number) => void = () => {},
+): Promise<LibrarySnapshot> {
+  const { manifest, files } = inspected;
+  const pdfs = new Map<string, Blob>();
+  let done = 0;
+  for (const row of manifest.pdfs) {
+    const file = await extractZipFile(archive, files.get(pathFor(row.id))!, signal);
+    if (await file.slice(0, 5).text() !== "%PDF-" || (await digestBlob(file, signal)).sha256 !== row.sha256) {
+      invalid("PDF файл в архива не премина проверката SHA-256.");
+    }
+    pdfs.set(row.id, file.slice(0, file.size, "application/pdf"));
+    progress(++done, manifest.pdfs.length);
+  }
+  signal?.throwIfAborted();
+  const notes = new Map(manifest.notes.map(row => [row.id, row.content]));
+  return {
+    entries: manifest.entries.map(row => row.kind === "note" ? { ...row, noteText: noteText(notes.get(row.id)!) } : row),
+    pdfs, calculators: manifest.calculators, notes, links: manifest.links,
+  };
+}

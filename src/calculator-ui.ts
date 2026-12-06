@@ -1,0 +1,382 @@
+import { attachDocumentLinks } from "./document-links-ui.js";
+import { displayCaption, parseDecimal, resultClipboardText, visibleResultLines } from "./calculator-display.js";
+import { calculate, CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, withCalculatorValues } from "./calculator.js";
+import type { Calculator } from "./calculator.js";
+import { listCalculators, readCalculator, saveCalculators, updateCalculatorValues } from "./storage.js";
+import type { SavedCalculator } from "./storage.js";
+import { formulaEditor } from "./formula-ui.js";
+
+type LibraryNavigation = {
+  folder: () => string | null;
+  refresh: () => Promise<void>;
+  openPDF: (id: string) => Promise<void>;
+};
+type Destination = { parentId?: string | null; pdfId?: string };
+
+export function setupCalculators(database: IDBDatabase, navigation: LibraryNavigation) {
+  const opener = document.querySelector<HTMLButtonElement>("#calculators-open")!;
+  const dialog = document.querySelector<HTMLDialogElement>("#calculators-dialog")!;
+  const content = document.querySelector<HTMLDivElement>("#calculator-content")!;
+  const actions = document.querySelector<HTMLDivElement>("#calculator-actions")!;
+  const status = document.querySelector<HTMLParagraphElement>("#calculator-status")!;
+  const picker = document.querySelector<HTMLInputElement>("#calculator-files")!;
+  let busy = false;
+
+  function action(label: string, handler: () => void): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button";
+    button.textContent = label;
+    button.onclick = handler;
+    actions.append(button);
+    return button;
+  }
+  function reset(): void {
+    content.replaceChildren();
+    actions.replaceChildren();
+    status.textContent = "";
+  }
+  function report(error: unknown): void {
+    status.textContent = error instanceof CalculatorError ? error.message :
+      error instanceof DOMException && error.name === "QuotaExceededError" ?
+        "Няма достатъчно локално място." : "Операцията с калкулаторите не завърши успешно.";
+  }
+  async function run(work: () => Promise<void>): Promise<void> {
+    if (busy) return;
+    busy = true;
+    content.inert = actions.inert = true;
+    status.textContent = "";
+    try { await work(); }
+    catch (error) { report(error); }
+    finally { busy = false; content.inert = actions.inert = false; }
+  }
+  function exportFile(definitions: Calculator[]): void {
+    try {
+      const url = URL.createObjectURL(new Blob([encodeCalculators(definitions)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.download = "WorkCalc-calculators.json";
+      link.href = url;
+      dialog.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (error) { report(error); }
+  }
+  function home(message = ""): void {
+    reset();
+    status.textContent = message;
+    action("Затвори", () => dialog.close());
+    action("Нов калкулатор", () => visual(undefined, home));
+    action("Импортирай JSON", () => picker.click());
+    void run(async () => {
+      const records = await listCalculators(database);
+      const list = document.createElement("div");
+      list.className = "move-folders";
+      for (const record of records.sort((a, b) => a.definition.name.localeCompare(b.definition.name, "bg"))) {
+        const button = document.createElement("button");
+        button.className = "button";
+        button.textContent = record.definition.name;
+        button.onclick = () => show(record);
+        list.append(button);
+      }
+      content.append(list);
+      if (!records.length) content.textContent = "Все още няма записани калкулатори.";
+      if (records.length > 1 && records.length <= 32) {
+        action("Експортирай всички", () => exportFile(records.map(record => record.definition)));
+      }
+      status.textContent = message;
+    });
+  }
+  function testForm(
+    definition: Calculator,
+    onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
+    onResults?: (text: string) => void,
+  ): HTMLFormElement {
+    const form = document.createElement("form");
+    form.className = "calculator-test";
+    form.noValidate = true;
+    const title = document.createElement("h3");
+    title.textContent = definition.name;
+    form.append(title);
+    if (definition.description) {
+      const description = document.createElement("p");
+      description.textContent = definition.description;
+      form.append(description);
+    }
+    const inputs: Calculator["parameters"] = [
+      ...definition.parameters,
+      ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value })),
+    ];
+    const inputsSection = document.createElement("div");
+    inputsSection.className = "calculator-inputs";
+    const dirty = new Map<string, number>();
+    const fields = inputs.map(parameter => {
+      const label = document.createElement("label");
+      const caption = displayCaption(parameter.label, parameter.abbreviation);
+      label.textContent = parameter.unit ? `${caption} (${parameter.unit})` : caption;
+      let input: HTMLInputElement | HTMLSelectElement;
+      if (parameter.choices) {
+        const select = document.createElement("select");
+        for (const value of parameter.choices) {
+          select.add(new Option(String(value).replace(".", ","), String(value)));
+        }
+        input = select;
+      } else {
+        const number = document.createElement("input");
+        number.type = "text";
+        number.inputMode = "decimal";
+        number.autocomplete = "off";
+        number.spellcheck = false;
+        input = number;
+      }
+      input.value = input instanceof HTMLInputElement
+        ? String(parameter.default).replace(".", ",") : String(parameter.default);
+      const read = () => parseDecimal(input.value);
+      input.oninput = () => {
+        dirty.set(parameter.id, read());
+        const valid = evaluate();
+        const patch = valid ? new Map(dirty) : undefined;
+        void onValue?.(patch)?.then(saved => {
+          if (saved && patch) {
+            for (const [id, value] of patch) {
+              if (dirty.get(id) === value) dirty.delete(id);
+            }
+          }
+        });
+      };
+      if (input instanceof HTMLInputElement && parameter.step !== undefined) {
+        const step = parameter.step;
+        const places = (value: number) => {
+          const [coefficient, exponent = "0"] = String(value).split("e");
+          return Math.max(0, (coefficient.split(".")[1]?.length ?? 0) - Number(exponent));
+        };
+        input.onkeydown = event => {
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          const previous = read();
+          if (!Number.isFinite(previous)) return;
+          event.preventDefault();
+          const next = previous + (event.key === "ArrowUp" ? step : -step);
+          const precision = Math.min(100, Math.max(places(previous), places(step)));
+          input.value = String(Number(next.toFixed(precision))).replace(".", ",");
+          input.dispatchEvent(new Event("input"));
+        };
+      }
+      label.append(input);
+      inputsSection.append(label);
+      return [parameter.id, read] as const;
+    });
+    if (fields.length) form.append(inputsSection);
+    const output = document.createElement("section");
+    output.className = "calculator-results";
+    const heading = document.createElement("h4");
+    heading.textContent = "Резултати";
+    const results = document.createElement("div");
+    results.setAttribute("role", "status");
+    function evaluate(): boolean {
+      results.replaceChildren();
+      try {
+        const updated = withCalculatorValues(definition, new Map(fields.map(([id, read]) => [id, read()])));
+        const lines = visibleResultLines(updated, calculate(updated, new Map()));
+        for (const line of lines) {
+          const row = document.createElement("p");
+          row.textContent = line;
+          results.append(row);
+        }
+        if (!lines.length) results.textContent = "Няма показвани резултати.";
+        onResults?.(resultClipboardText(definition.name, lines));
+        return true;
+      } catch (error) {
+        onResults?.("");
+        results.textContent = (error as Error).message;
+        return false;
+      }
+    }
+    form.onsubmit = event => { event.preventDefault(); evaluate(); };
+    output.append(heading, results);
+    form.append(output);
+    evaluate();
+    return form;
+  }
+  function show(record: SavedCalculator, back = () => home()): void {
+    reset();
+    let pending = Promise.resolve();
+    let revision = 0;
+    let clipboardText = "";
+    const copy = action("Копирай резултатите", () => void copyResults(clipboardText, view));
+    copy.classList.add("calculator-copy");
+    const view = testForm(record.definition, patch => {
+      const turn = ++revision;
+      status.textContent = "";
+      if (!patch) return;
+      const write = updateCalculatorValues(database, record.id, patch).then(definition => {
+        record.definition = definition;
+        if (view.isConnected && turn === revision) status.textContent = "Стойността е запазена.";
+        return true;
+      }, error => {
+        if (view.isConnected && turn === revision) report(error);
+        return false;
+      });
+      pending = write.then(() => {});
+      return write;
+    }, text => {
+      clipboardText = text;
+      copy.disabled = !text;
+      content.querySelector(".calculator-copy-fallback")?.remove();
+    });
+    content.append(view);
+    actions.prepend(action("Назад", () => void run(async () => { await pending; }).then(back)));
+    action("Редактирай структурата", () => void run(async () => { await pending; visual(record, () => show(record, back)); }));
+    action("Експортирай JSON", () => void run(async () => { await pending; exportFile([record.definition]); }));
+    const quick = action("Чертеж", () => {});
+    const manage = action("Връзки", () => {});
+    attachDocumentLinks(database, {
+      source: { id: record.id, name: record.definition.name, kind: "calculator", parentId: null },
+      quick, manage,
+      active: () => dialog.open && view.isConnected,
+      navigate: async id => {
+        await pending;
+        dialog.close();
+        await navigation.openPDF(id);
+      },
+    });
+  }
+  async function copyResults(text: string, view: HTMLElement): Promise<void> {
+    if (!text) return;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (view.isConnected) status.textContent = "Резултатите са копирани.";
+        return;
+      } catch {
+        // The text remains available through the selection fallback.
+      }
+    }
+    if (!view.isConnected) return;
+    const label = document.createElement("label");
+    label.textContent = "Текст на резултатите";
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.rows = 3;
+    field.value = text;
+    label.append(field);
+    content.querySelector(".calculator-copy-fallback")?.remove();
+    label.className = "calculator-copy-fallback";
+    content.append(label);
+    field.focus();
+    field.select();
+    try {
+      if (document.execCommand("copy")) {
+        label.remove();
+        actions.querySelector<HTMLButtonElement>(".calculator-copy")?.focus();
+        status.textContent = "Резултатите са копирани.";
+        return;
+      }
+    } catch {
+      // The selected text can also be copied through the system menu.
+    }
+    status.textContent = "Копирайте избрания текст от системното меню.";
+  }
+  function visual(
+    record: SavedCalculator | undefined, back: () => void,
+    destination: Destination = { parentId: navigation.folder() },
+  ): void {
+    reset();
+    const editor = formulaEditor(record?.definition, candidate => {
+      preview([candidate], record?.id, () => {
+        reset();
+        content.append(editor);
+        visualActions();
+      }, destination);
+    }, report);
+    function visualActions(): void {
+      action("Назад", back);
+      if (record) action("Редактирай JSON", () => edit(record.definition, record.id, () => visual(record, back)));
+    }
+    content.append(editor);
+    visualActions();
+  }
+  function edit(definition: Calculator, id: string | undefined, back: () => void, draft?: string): void {
+    reset();
+    const label = document.createElement("label");
+    label.textContent = "Определение на калкулатора (JSON)";
+    const area = document.createElement("textarea");
+    area.spellcheck = false;
+    area.rows = 13;
+    area.value = draft ?? encodeCalculators([definition]);
+    label.append(area);
+    content.append(label);
+    action("Отказ", back);
+    action("Преглед и тест", () => {
+      try {
+        const [candidate, second] = decodeCalculators(area.value);
+        if (second) throw new CalculatorError("Редакторът записва един калкулатор.");
+        preview([candidate], id, () => edit(definition, id, back, area.value));
+      } catch (error) { report(error); }
+    });
+  }
+  function preview(
+    definitions: Calculator[], id?: string, back = () => home(),
+    destination: Destination = { parentId: navigation.folder() },
+  ): void {
+    reset();
+    const heading = document.createElement("p");
+    heading.textContent = `Предварителен преглед · ${definitions.length} калкулатора`;
+    content.append(heading);
+    const test = document.createElement("div");
+    if (definitions.length > 1) {
+      const label = document.createElement("label");
+      label.textContent = "Калкулатор за тестване";
+      const select = document.createElement("select");
+      definitions.forEach(({ name }, index) => select.add(new Option(name, String(index))));
+      select.onchange = () => test.replaceChildren(testForm(definitions[Number(select.value)]));
+      label.append(select);
+      content.append(label);
+    }
+    test.append(testForm(definitions[0]));
+    content.append(test);
+    action("Назад", back);
+    action("Потвърди запис", async () => {
+      let saved: string[] | undefined;
+      await run(async () => { saved = await saveCalculators(database, definitions, id, destination); });
+      if (!saved) return;
+      void navigation.refresh().catch(() => {});
+      if (destination.pdfId) await open(saved[0]);
+      else home("Калкулаторите са записани.");
+    });
+  }
+
+  async function open(id: string): Promise<void> {
+    if (!dialog.open) dialog.showModal();
+    reset();
+    await run(async () => {
+      const record = await readCalculator(database, id);
+      if (!record) {
+        action("Затвори", () => dialog.close());
+        throw new CalculatorError("Калкулаторът не е намерен.");
+      }
+      show(record, () => dialog.close());
+    });
+  }
+
+  function createForPDF(id: string): void {
+    if (!dialog.open) dialog.showModal();
+    visual(undefined, () => {
+      dialog.close();
+      void navigation.openPDF(id);
+    }, { pdfId: id });
+  }
+
+  opener.disabled = false;
+  opener.onclick = () => { dialog.showModal(); home(); };
+  dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+  picker.onchange = () => {
+    const files = Array.from(picker.files ?? []);
+    picker.value = "";
+    if (files.length) void run(async () => preview(await readCalculatorFiles(files)));
+  };
+  function create(): void {
+    if (!dialog.open) dialog.showModal();
+    visual(undefined, () => dialog.close());
+  }
+  return { open, createForPDF, create };
+}

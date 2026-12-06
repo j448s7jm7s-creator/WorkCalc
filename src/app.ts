@@ -1,0 +1,351 @@
+import { registerPWA } from "./pwa.js";
+import { setupBackups } from "./backup-ui.js";
+import { openNote } from "./note-ui.js";
+import { setupCalculators } from "./calculator-ui.js";
+import {
+  children, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntry, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
+} from "./storage.js";
+import type { Entry } from "./storage.js";
+import { searchLibrary } from "./search.js";
+import { bindZipImport } from "./zip-dialog.js";
+
+const offlineStatus = document.querySelector<HTMLParagraphElement>("#offline-status")!;
+const storageStatus = document.querySelector<HTMLParagraphElement>("#storage-status")!;
+
+if (matchMedia("(display-mode: standalone)").matches) {
+  document.querySelector<HTMLDetailsElement>("#install")!.hidden = true;
+}
+
+const updateStatus = document.querySelector<HTMLParagraphElement>("#update-status")!;
+void registerPWA(offlineStatus, updateStatus);
+
+const library = document.querySelector<HTMLElement>("#library")!;
+const folderTitle = document.querySelector<HTMLHeadingElement>("#folder-title")!;
+const pdfCount = document.querySelector<HTMLSpanElement>("#pdf-count")!;
+const list = document.querySelector<HTMLUListElement>("#entries")!;
+const empty = document.querySelector<HTMLElement>("#empty")!;
+const emptyTitle = document.querySelector<HTMLHeadingElement>("#empty-title")!;
+const back = document.querySelector<HTMLButtonElement>("#back")!;
+const newFolder = document.querySelector<HTMLButtonElement>("#new-folder")!;
+const importButton = document.querySelector<HTMLButtonElement>("#import-pdf")!;
+const search = document.querySelector<HTMLInputElement>("#library-search")!;
+const zipButton = document.querySelector<HTMLButtonElement>("#zip-import")!;
+const addMenu = document.querySelector<HTMLDetailsElement>("#library-add")!;
+const newNote = document.querySelector<HTMLButtonElement>("#new-note")!;
+const newCalculator = document.querySelector<HTMLButtonElement>("#new-calculator")!;
+const picker = document.querySelector<HTMLInputElement>("#pdf-picker")!;
+const dialog = document.querySelector<HTMLDialogElement>("#entry-dialog")!;
+const form = document.querySelector<HTMLFormElement>("#entry-form")!;
+const dialogTitle = document.querySelector<HTMLHeadingElement>("#dialog-title")!;
+const content = document.querySelector<HTMLDivElement>("#dialog-content")!;
+const dialogError = document.querySelector<HTMLParagraphElement>("#dialog-error")!;
+const confirmButton = document.querySelector<HTMLButtonElement>("#confirm")!;
+const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+
+let database: IDBDatabase;
+let updateBackupReminder: (() => void) | undefined;
+let entries: Entry[] = [];
+let current: string | null = null;
+let busy = false;
+let submit: (() => Promise<void>) | undefined;
+
+function showFolder(id: string | null): void {
+  search.value = "";
+  current = id;
+  render();
+  folderTitle.focus();
+}
+
+function render(): void {
+  updateBackupReminder?.();
+  const folder = entries.find(entry => entry.id === current && entry.kind === "folder");
+  current = folder?.id ?? null;
+  const query = search.value.trim();
+  const results = query ? searchLibrary(entries, query) : children(entries, current).map(entry => ({ entry, location: "" }));
+  folderTitle.textContent = query ? "Резултати" : folder?.name ?? "Документи";
+  const pdfs = results.filter(({ entry }) => entry.kind === "pdf").length;
+  const count = results.filter(({ entry }) => entry.kind === "calculator").length;
+  pdfCount.textContent = count ? `${pdfs} PDF · ${count} калк.` : `${pdfs} PDF`;
+  back.hidden = !folder || !!query;
+  addMenu.hidden = !!query;
+  thumbnailObserver.disconnect();
+  for (const url of thumbnailURLs) URL.revokeObjectURL(url);
+  thumbnailURLs.clear();
+  list.replaceChildren();
+  for (const { entry, location } of results) list.append(renderEntry(entry, location));
+  list.hidden = results.length === 0;
+  empty.hidden = results.length > 0;
+  emptyTitle.textContent = query ? "Няма съвпадения" : folder ? "Папката е празна" : "Библиотеката е празна";
+}
+
+function button(label: string, action: () => void): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className = "button";
+  element.textContent = label;
+  element.onclick = action;
+  return element;
+}
+
+let opening = false;
+let calculators: ReturnType<typeof setupCalculators>;
+async function openDocument(id: string): Promise<void> {
+  if (opening) return;
+  opening = true;
+  try {
+    const entry = (await listEntries(database)).find(row => row.id === id && row.kind === "pdf");
+    if (!entry) throw new LibraryError("Чертежът вече не съществува.");
+    const { showPDF } = await import("./viewer.js");
+    void showPDF(database, entry, calculatorId => calculators.open(calculatorId), () => calculators.createForPDF(id))
+      .catch(() => { storageStatus.textContent = "PDF прегледът не може да бъде зареден."; });
+  } catch (error) {
+    storageStatus.textContent = error instanceof LibraryError ? error.message : "PDF прегледът не може да бъде зареден.";
+  } finally {
+    opening = false;
+  }
+}
+
+const thumbnailURLs = new Set<string>();
+const failedThumbnails = new Set<string>();
+const thumbnailQueue: HTMLElement[] = [];
+let generating = false;
+const thumbnailObserver = new IntersectionObserver(records => {
+  for (const record of records) {
+    if (!record.isIntersecting) continue;
+    thumbnailObserver.unobserve(record.target);
+    thumbnailQueue.push(record.target as HTMLElement);
+  }
+  void processThumbnails();
+});
+
+async function processThumbnails(): Promise<void> {
+  if (generating) return;
+  generating = true;
+  try {
+    while (thumbnailQueue.length) {
+      const element = thumbnailQueue.shift()!;
+      const id = element.dataset.id!;
+      if (!element.isConnected || failedThumbnails.has(id)) continue;
+      try {
+        let thumbnail = await readThumbnail(database, id);
+        if (!thumbnail && element.isConnected) {
+          const blob = await readPDF(database, id);
+          if (!blob) continue;
+          const { makeThumbnail } = await import("./pdf.js");
+          thumbnail = await makeThumbnail(blob) ?? undefined;
+          if (thumbnail) await saveThumbnail(database, id, thumbnail).catch(() => {});
+        }
+        if (!thumbnail || !element.isConnected) continue;
+        const url = URL.createObjectURL(thumbnail);
+        thumbnailURLs.add(url);
+        const image = new Image();
+        image.src = url;
+        image.alt = "";
+        element.replaceChildren(image);
+      } catch {
+        failedThumbnails.add(id);
+      }
+    }
+  } finally {
+    generating = false;
+  }
+}
+
+function renderEntry(entry: Entry, location: string): HTMLLIElement {
+  const row = document.createElement("li");
+  const name = button(entry.name, () => {
+    if (entry.kind === "folder") showFolder(entry.id);
+    else if (entry.kind === "calculator") void calculators.open(entry.id);
+    else if (entry.kind === "note") void openLibraryNote(entry);
+    else void openDocument(entry.id);
+  });
+  name.className = "entry-name";
+  const label = document.createElement("div");
+  label.className = "entry-label";
+  label.append(name);
+  if (location) {
+    const path = document.createElement("small");
+    path.textContent = location;
+    label.append(path);
+  }
+  const kind = document.createElement("span");
+  kind.className = "entry-kind";
+  kind.textContent = entry.kind === "folder" ? "Папка" : entry.kind === "calculator" ? "Калк." : entry.kind === "note" ? "Бел." : "PDF";
+  if (entry.kind === "pdf") {
+    kind.dataset.id = entry.id;
+    thumbnailObserver.observe(kind);
+  }
+  const actions = document.createElement("details");
+  actions.className = "entry-actions";
+  const summary = document.createElement("summary");
+  summary.textContent = "⋯";
+  summary.setAttribute("aria-label", `Действия за ${entry.name}`);
+  const menu = document.createElement("div");
+  menu.append(
+    button("Преименувай", () => nameDialog(entry)),
+    button("Премести", () => moveDialog(entry)),
+    button("Изтрий", () => deleteDialog(entry)),
+  );
+  if (entry.kind === "note") menu.prepend(button("Дублирай", () => void change(() => duplicateNote(database, entry.id))));
+  for (const action of menu.querySelectorAll("button")) {
+    action.addEventListener("click", () => { actions.open = false; });
+  }
+  actions.append(summary, menu);
+  row.append(kind, label, actions);
+  return row;
+}
+
+function showDialog(title: string, confirmLabel: string, action: () => Promise<void>): void {
+  dialogTitle.textContent = title;
+  dialogError.textContent = "";
+  confirmButton.textContent = confirmLabel;
+  submit = action;
+  dialog.showModal();
+}
+
+function nameDialog(entry?: Entry): void {
+  const label = document.createElement("label");
+  label.textContent = "Име";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.required = true;
+  input.autofocus = true;
+  input.value = entry?.name ?? "";
+  label.append(input);
+  content.replaceChildren(label);
+  const parent = current;
+  showDialog(entry ? "Преименуване" : "Нова папка", "Запази", () =>
+    entry ? renameEntry(database, entry.id, input.value) : createFolder(database, parent, input.value),
+  );
+  input.select();
+}
+
+function moveDialog(entry: Entry): void {
+  let target: string | null = null;
+  const caption = document.createElement("p");
+  const navigation = document.createElement("div");
+  navigation.className = "move-folders";
+
+  function choose(folderId: string | null): void {
+    target = folderId;
+    const folder = entries.find(item => item.id === target);
+    caption.textContent = `Местоназначение: ${folder?.name ?? "Библиотека"}`;
+    navigation.replaceChildren();
+    if (folder) navigation.append(button("← Нагоре", () => choose(folder.parentId)));
+    for (const item of children(entries, target)) {
+      if (item.kind === "folder" && item.id !== entry.id) {
+        navigation.append(button(item.name, () => choose(item.id)));
+      }
+    }
+  }
+
+  choose(null);
+  content.replaceChildren(caption, navigation);
+  showDialog("Преместване", "Премести тук", () => moveEntry(database, entry.id, target));
+}
+
+function deleteDialog(entry: Entry): void {
+  const message = document.createElement("p");
+  message.textContent = entry.kind === "folder"
+    ? `Да се изтрие ли „${entry.name}“ с цялото ѝ съдържание?`
+    : `Да се изтрие ли „${entry.name}“?`;
+  content.replaceChildren(message);
+  showDialog("Потвърди изтриването", "Изтрий", () => deleteEntry(database, entry.id));
+  cancel.focus();
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof LibraryError) return error.message;
+  if (error instanceof DOMException && error.name === "QuotaExceededError") {
+    return "Няма достатъчно локално място. Освободете място и опитайте отново.";
+  }
+  return "Промяната не беше записана. Опитайте отново.";
+}
+
+async function change(action: () => Promise<unknown>, inDialog = false): Promise<void> {
+  if (busy) return;
+  busy = true;
+  library.inert = true;
+  confirmButton.disabled = true;
+  cancel.disabled = true;
+  storageStatus.textContent = "";
+  dialogError.textContent = "";
+  try {
+    try {
+      await action();
+    } catch (error) {
+      (inDialog ? dialogError : storageStatus).textContent = errorMessage(error);
+      return;
+    }
+    if (inDialog) dialog.close();
+    try {
+      entries = await listEntries(database);
+      render();
+      storageStatus.textContent = "Промяната е запазена.";
+    } catch {
+      storageStatus.textContent = "Промяната е запазена. Презаредете страницата, за да обновите списъка.";
+    }
+  } finally {
+    busy = false;
+    library.inert = false;
+    confirmButton.disabled = false;
+    cancel.disabled = false;
+    if (inDialog && !dialog.open) folderTitle.focus();
+  }
+}
+
+async function openLibraryNote(entry: Entry): Promise<void> {
+  try { await openNote(database, entry, refresh); }
+  catch (error) { storageStatus.textContent = errorMessage(error); }
+}
+
+search.oninput = render;
+back.onclick = () => showFolder(entries.find(entry => entry.id === current)?.parentId ?? null);
+newFolder.onclick = () => nameDialog();
+newCalculator.onclick = () => calculators.create();
+newNote.onclick = async () => {
+  let id: string | undefined;
+  await change(async () => { id = await createNote(database, current); });
+  const entry = entries.find(item => item.id === id);
+  if (entry) await openLibraryNote(entry);
+};
+addMenu.addEventListener("click", event => {
+  if ((event.target as Element).closest("button")) addMenu.open = false;
+});
+importButton.onclick = () => picker.click();
+picker.onchange = () => {
+  const files = Array.from(picker.files ?? []);
+  picker.value = "";
+  const parent = current;
+  if (files.length) void change(() => importPDFs(database, parent, files));
+};
+cancel.onclick = () => dialog.close();
+dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+form.onsubmit = event => {
+  event.preventDefault();
+  if (submit) void change(submit, true);
+};
+
+async function load(): Promise<void> {
+  try {
+    database = await openLibrary();
+    entries = await listEntries(database);
+    render();
+    newFolder.disabled = false;
+    importButton.disabled = false;
+    search.disabled = false;
+    zipButton.disabled = false;
+    newNote.disabled = newCalculator.disabled = false;
+    calculators = setupCalculators(database, { folder: () => current, refresh, openPDF: openDocument });
+    updateBackupReminder = setupBackups(database, () => entries.length > 0, refresh);
+  } catch (error) {
+    storageStatus.textContent = error instanceof LibraryError ? error.message : "Локалното хранилище не е достъпно.";
+  }
+}
+
+async function refresh(): Promise<void> {
+  entries = await listEntries(database);
+  render();
+}
+bindZipImport(zipButton, () => current, () => entries, refresh);
+void load();

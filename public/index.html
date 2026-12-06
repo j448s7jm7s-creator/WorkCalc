@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181b18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="WorkCalc">
+  <title>WorkCalc — Библиотека</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./pdfjs/pdf_viewer.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./"><img src="./icons/icon-192.png" width="36" height="36" alt="">WorkCalc</a>
+      <button id="calculators-open" class="button" type="button" disabled>Калкулатори</button>
+      <details class="install" id="install">
+        <summary>Инсталиране</summary>
+        <div class="install-help">
+          <p>На iPhone и iPad отворете в Safari и изберете „Споделяне“ → „Добавяне към началния екран“.</p>
+          <p>На Mac изберете „Файл“ → „Добавяне към Dock“ в Safari, ако опцията е налична.</p>
+        </div>
+      </details>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <h1>Библиотека</h1>
+      <p>Работни чертежи и техническа документация</p>
+    </div>
+    <section class="library" aria-labelledby="folder-title" id="library">
+      <div class="library-header">
+        <h2 id="folder-title" tabindex="-1">Документи</h2>
+        <span id="pdf-count">0 PDF</span>
+      </div>
+      <div class="library-tools">
+        <input id="library-search" type="search" aria-label="Търсене в библиотеката" placeholder="Търсене в библиотеката" disabled>
+        <button id="back" class="button" type="button" hidden>← Нагоре</button>
+        <details id="library-add">
+          <summary class="button primary">Добави</summary>
+          <div class="move-folders">
+            <button id="new-folder" class="button" type="button" disabled>Нова папка</button>
+            <button id="import-pdf" class="button" type="button" disabled>Импортирай PDF</button>
+            <button id="new-calculator" class="button" type="button" disabled>Нов калкулатор</button>
+            <button id="new-note" class="button" type="button" disabled>Нова бележка</button>
+            <button id="zip-import" class="button" type="button" disabled>Импортирай ZIP архив</button>
+          </div>
+        </details>
+        <input id="zip-picker" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+        <input id="pdf-picker" type="file" accept=".pdf,application/pdf" multiple hidden>
+      </div>
+      <ul id="entries" class="entries" hidden></ul>
+      <div id="empty" class="empty" hidden>
+        <div class="paper-icon" aria-hidden="true"><i></i></div>
+        <h3 id="empty-title">Библиотеката е празна</h3>
+      </div>
+    </section>
+    <dialog id="entry-dialog" aria-labelledby="dialog-title">
+      <form id="entry-form">
+        <h2 id="dialog-title"></h2>
+        <div id="dialog-content"></div>
+        <p id="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="cancel" class="button" type="button">Отказ</button>
+          <button id="confirm" class="button primary" type="submit">Запази</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="zip-dialog" aria-labelledby="zip-title">
+      <h2 id="zip-title">Импортирай ZIP архив</h2>
+      <p id="zip-summary" role="status"></p>
+      <div id="zip-target" hidden>
+        <p id="zip-path"></p>
+        <div id="zip-folders" class="move-folders"></div>
+      </div>
+      <progress id="zip-progress" aria-label="Напредък на ZIP импорта" hidden></progress>
+      <div class="dialog-actions">
+        <button id="zip-cancel" class="button" type="button">Отказ</button>
+        <button id="zip-confirm" class="button primary" type="button" hidden>Импортирай</button>
+      </div>
+    </dialog>
+    <footer>
+      <p id="offline-status" role="status"></p>
+      <p id="update-status" role="status" hidden>Налична е нова версия. Завършете работата си и затворете всички прозорци на WorkCalc. Новата версия ще се зареди при следващото отваряне.</p>
+      <p id="storage-status" role="status"></p>
+      <button id="backup-open" class="button" type="button" disabled>Резервни копия</button>
+      <p id="backup-reminder"></p>
+    </footer>
+    <noscript>Включете JavaScript, за да използвате локалното хранилище и офлайн достъпа.</noscript>
+  </main>
+  <dialog id="calculators-dialog" aria-labelledby="calculators-title">
+    <h2 id="calculators-title">Калкулатори</h2>
+    <div id="calculator-content"></div>
+    <p id="calculator-status" role="status"></p>
+    <div id="calculator-actions" class="dialog-actions"></div>
+    <input id="calculator-files" type="file" accept=".json,application/json" multiple hidden>
+  </dialog>
+  <dialog id="backup-dialog" aria-labelledby="backup-title">
+    <h2 id="backup-title">Резервни копия</h2>
+    <p id="backup-date"></p>
+    <div class="dialog-actions backup-home">
+      <button id="backup-create" class="button" type="button">Създай резервно копие</button>
+      <button id="backup-pick" class="button" type="button">Възстанови резервно копие</button>
+    </div>
+    <input id="backup-file" type="file" accept=".zip,application/zip" hidden>
+    <p id="backup-preview"></p>
+    <div id="backup-confirmation" hidden>
+      <label id="backup-replace-label"><input id="backup-replace" type="checkbox"> Разбирам, че текущата библиотека ще бъде заменена.</label>
+      <div class="dialog-actions">
+        <button id="backup-before" class="button" type="button">Създай копие на текущата библиотека</button>
+        <button id="backup-restore" class="button primary" type="button">Възстанови</button>
+      </div>
+    </div>
+    <progress id="backup-progress" aria-label="Напредък" hidden></progress>
+    <p id="backup-status" role="status"></p>
+    <div id="backup-downloads" class="dialog-actions" hidden>
+      <a id="backup-download" class="button">Изтегли ZIP</a>
+      <button id="backup-share" class="button" type="button" hidden>Сподели ZIP</button>
+    </div>
+    <div class="dialog-actions">
+      <button id="backup-cancel" class="button" type="button" hidden>Прекрати</button>
+      <button id="backup-close" class="button" type="button">Затвори</button>
+    </div>
+  </dialog>
+  <dialog id="note-dialog" aria-labelledby="note-title">
+    <header class="note-header">
+      <button id="note-close" class="button" type="button" aria-label="Назад към библиотеката">←</button>
+      <h2 id="note-title"></h2>
+      <p id="note-status" role="status"></p>
+    </header>
+    <div id="note-tools" class="note-tools" aria-label="Форматиране"></div>
+    <div id="note-editor" contenteditable="true" role="textbox" aria-label="Текст на бележката" aria-multiline="true" spellcheck="true"></div>
+  </dialog>
+  <dialog id="document-links-dialog" aria-labelledby="document-links-title">
+    <h2 id="document-links-title">Връзки</h2>
+    <div id="document-links-content"></div>
+    <p id="document-links-status" role="status"></p>
+    <button id="document-links-close" class="button" type="button">Затвори</button>
+  </dialog>
+  <dialog id="pdf-dialog" aria-labelledby="pdf-title">
+    <div class="pdf-layout">
+      <header class="pdf-toolbar">
+        <button id="pdf-close" class="button" type="button" aria-label="Назад към библиотеката">←</button>
+        <h2 id="pdf-title"></h2>
+        <output id="pdf-page" aria-label="Страница"></output>
+        <button id="pdf-smaller" class="button" type="button" aria-label="Намали" disabled>−</button>
+        <button id="pdf-larger" class="button" type="button" aria-label="Увеличи" disabled>+</button>
+        <button id="pdf-share" class="button" type="button" hidden>Сподели</button>
+        <button id="pdf-calculator" class="button" type="button" hidden>Калкулатор</button>
+        <button id="pdf-links" class="button" type="button" aria-label="Връзки">⋯</button>
+        <button id="pdf-export" class="button" type="button" disabled>Изтегли</button>
+      </header>
+      <p id="pdf-status" role="status"></p>
+      <div class="pdf-area"><div id="pdf-scroll"><div class="pdfViewer"></div></div></div>
+    </div>
+  </dialog>
+</body>
+</html>
