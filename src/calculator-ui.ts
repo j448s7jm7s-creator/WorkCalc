@@ -32,6 +32,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     return button;
   }
   function reset(): void {
+    dialog.classList.remove("is-building", "is-using");
     content.replaceChildren();
     actions.replaceChildren();
     status.textContent = "";
@@ -199,6 +200,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   }
   function show(record: SavedCalculator, back = () => home()): void {
     reset();
+    dialog.classList.add("is-using");
     let pending = Promise.resolve();
     let revision = 0;
     let clipboardText = "";
@@ -229,6 +231,21 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     action("Експортирай JSON", () => void run(async () => { await pending; exportFile([record.definition]); }));
     const quick = action("Чертеж", () => {});
     const manage = action("Връзки", () => {});
+    const menu = document.createElement("details");
+    menu.className = "calculator-more";
+    const summary = document.createElement("summary");
+    summary.className = "button";
+    summary.textContent = "⋯";
+    summary.setAttribute("aria-label", "Още действия");
+    const secondary = document.createElement("div");
+    for (const item of [copy, ...Array.from(actions.querySelectorAll<HTMLButtonElement>("button")).filter(button =>
+      ["Редактирай структурата", "Експортирай JSON", "Връзки"].includes(button.textContent ?? ""),
+    )]) {
+      secondary.append(item);
+      item.addEventListener("click", () => { menu.open = false; });
+    }
+    menu.append(summary, secondary);
+    actions.append(menu);
     attachDocumentLinks(database, {
       source: { id: record.id, name: record.definition.name, kind: "calculator", parentId: null },
       quick, manage,
@@ -267,7 +284,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     try {
       if (document.execCommand("copy")) {
         label.remove();
-        actions.querySelector<HTMLButtonElement>(".calculator-copy")?.focus();
+        actions.querySelector<HTMLElement>("summary")?.focus();
         status.textContent = "Резултатите са копирани.";
         return;
       }
@@ -280,22 +297,46 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     record: SavedCalculator | undefined, back: () => void,
     destination: Destination = { parentId: navigation.folder() },
   ): void {
-    reset();
-    const editor = formulaEditor(record?.definition, candidate => {
-      preview([candidate], record?.id, () => {
-        reset();
-        content.append(editor);
-        visualActions();
-      }, destination);
-    }, report);
-    function visualActions(): void {
+    const editor = formulaEditor(record?.definition, report);
+    function showEditor(): void {
+      reset();
+      dialog.classList.add("is-building");
+      content.append(editor.element);
       action("Назад", back);
-      if (record) action("Редактирай JSON", () => edit(record.definition, record.id, () => visual(record, back)));
+      const advanced = document.createElement("details");
+      advanced.className = "calculator-more";
+      const summary = document.createElement("summary");
+      summary.className = "button";
+      summary.textContent = "⋯";
+      summary.setAttribute("aria-label", "Разширено редактиране");
+      const items = document.createElement("div");
+      const json = action("Разширено редактиране (JSON)", () => {
+        try {
+          const candidate = editor.build();
+          edit(candidate, record?.id, showEditor, undefined, destination);
+        } catch (error) {
+          report(error);
+        }
+      });
+      items.append(json);
+      advanced.append(summary, items);
+      actions.append(advanced);
+      const save = action("Запази", async () => {
+        let saved: string[] | undefined;
+        await run(async () => { saved = await saveCalculators(database, [editor.build()], record?.id, destination); });
+        if (!saved) return;
+        void navigation.refresh().catch(() => {});
+        await open(saved[0]);
+      });
+      save.classList.add("primary");
+      save.setAttribute("aria-label", "Запази калкулатора");
     }
-    content.append(editor);
-    visualActions();
+    showEditor();
   }
-  function edit(definition: Calculator, id: string | undefined, back: () => void, draft?: string): void {
+  function edit(
+    definition: Calculator, id: string | undefined, back: () => void, draft?: string,
+    destination: Destination = { parentId: navigation.folder() },
+  ): void {
     reset();
     const label = document.createElement("label");
     label.textContent = "Определение на калкулатора (JSON)";
@@ -310,7 +351,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       try {
         const [candidate, second] = decodeCalculators(area.value);
         if (second) throw new CalculatorError("Редакторът записва един калкулатор.");
-        preview([candidate], id, () => edit(definition, id, back, area.value));
+        preview([candidate], id, () => edit(definition, id, back, area.value, destination), destination);
       } catch (error) { report(error); }
     });
   }

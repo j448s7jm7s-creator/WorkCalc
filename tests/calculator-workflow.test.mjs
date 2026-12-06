@@ -53,7 +53,7 @@ test("calculator creation, autosave, reopening, formula editing and JSON roundtr
   assert.equal(reopened.definition.parameters[0].default, 600.5);
   assert.deepEqual(calculate(reopened.definition, new Map()), [552.5, 876.75]);
   const lines = visibleResultLines(reopened.definition, calculate(reopened.definition, new Map()));
-  assert.equal(resultClipboardText(reopened.definition.name, lines), "Монтаж на рафт\nR2 — Размер за разкрой: 876,75 мм");
+  assert.equal(resultClipboardText(reopened.definition.name, lines), "Монтаж на рафт\nРазмер за разкрой: 876,75 мм");
   assert.equal(resultClipboardText("Име", []), "");
 
   const edited = formulaRows(reopened.definition);

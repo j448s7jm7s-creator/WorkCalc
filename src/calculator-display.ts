@@ -18,7 +18,9 @@ export function visibleResultLines(definition: Calculator, values: readonly numb
     if (hidden) return [];
     const number = new Intl.NumberFormat("bg", decimals === undefined ? { maximumSignificantDigits: 12 } :
       { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(values[index]);
-    return [`${displayCaption(label, abbreviation)}: ${number}${unit ? ` ${unit}` : ""}`];
+    const visibleLabel = /^R\d+$/u.test(label) ? "Резултат" : label;
+    const visibleAbbreviation = abbreviation && !/^R\d+$/u.test(abbreviation) ? abbreviation : undefined;
+    return [`${displayCaption(visibleLabel, visibleAbbreviation)}: ${number}${unit ? ` ${unit}` : ""}`];
   });
 }
 

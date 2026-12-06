@@ -129,9 +129,10 @@ export function isDirectResult(row: FormulaRow): boolean {
 export function applyFormulaRows(calculator: Calculator, rows: FormulaRow[], reorderResults: boolean): Calculator {
   const formulas: Calculator["formulas"] = [];
   const outputs: CalculatorResult[] = [];
+  const referenced = new Set(rows.flatMap(row => [...formulaReferences(row.tokens)]));
   for (const row of rows) {
     const expression = compileFormula(row.tokens);
-    const direct = isDirectResult(row);
+    const direct = isDirectResult(row) && !referenced.has(row.id);
     if (!direct) formulas.push({ id: row.id, expression });
     if (row.result) outputs.push({ ...row.result, ref: direct ? row.direct! : row.id });
   }

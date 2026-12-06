@@ -1,309 +1,358 @@
+import { calculate, CalculatorError } from "./calculator.js";
+import type { Calculator, Expression, Parameter } from "./calculator.js";
 import { parseDecimal } from "./calculator-display.js";
-import { CalculatorError } from "./calculator.js";
-import type { Calculator, Parameter } from "./calculator.js";
-import { addFormulaRow, applyFormulaRows, assertUnused, dependsOn, freshFormulaId, formulaRows, isDirectResult, signs } from "./formula-builder.js";
+import { addFormulaRow, applyFormulaRows, assertUnused, compileFormula, dependsOn, formulaReferences, formulaRows, freshFormulaId, signs } from "./formula-builder.js";
 import type { FormulaRow, Token } from "./formula-builder.js";
 
-function field(label: string, value: string, type = "text"): [HTMLLabelElement, HTMLInputElement] {
-  const wrapper = document.createElement("label");
-  wrapper.textContent = label;
-  const input = document.createElement("input");
-  input.type = type === "number" ? "text" : type;
-  if (type === "number") {
-    input.inputMode = "decimal";
-    input.autocomplete = "off";
-  }
-  input.value = value;
-  wrapper.append(input);
-  return [wrapper, input];
+const defaultName = "Нов калкулатор";
+const format = new Intl.NumberFormat("bg", { maximumSignificantDigits: 12 });
+const operators = new Set<Token>(["+", "−", "×", "÷"]);
+const ref = (id: string): Token => ({ expression: { ref: id } });
+
+function button(text: string, handler: () => void, label?: string): HTMLButtonElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = "button";
+  item.textContent = text;
+  if (label) item.setAttribute("aria-label", label);
+  item.onclick = handler;
+  return item;
 }
 
-function control(label: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "button";
-  button.textContent = label;
-  button.onclick = onClick;
-  return button;
+function input(label: string, value: string, number = false): HTMLInputElement {
+  const item = document.createElement("input");
+  item.type = "text";
+  item.setAttribute("aria-label", label);
+  item.value = value;
+  if (number) {
+    item.inputMode = "decimal";
+    item.autocomplete = "off";
+    item.placeholder = "0";
+  } else item.maxLength = 120;
+  return item;
+}
+
+function tokenRef(token: Token): string | undefined {
+  if (typeof token !== "object" || typeof token.expression !== "object" || !("ref" in token.expression)) return;
+  return token.expression.ref;
 }
 
 export function formulaEditor(
   definition: Calculator | undefined,
-  finish: (calculator: Calculator) => void,
   report: (error: unknown) => void,
-): HTMLElement {
-  const editor = document.createElement("div");
-  editor.className = "formula-editor";
+): { element: HTMLElement; build: () => Calculator } {
   const draft: Calculator = structuredClone(definition ?? {
     name: "", parameters: [], constants: [], tables: [], formulas: [], results: [],
   });
   const rows = formulaRows(draft);
-  if (!rows.length) rows.push(addFormulaRow(rows, draft));
-  let active = rows[0];
-  let selected = -1;
-  let replacement = false;
+  const added = new Set<string>();
+  const typed = new Map<string, string>();
   let reordered = false;
-  const [nameLabel, name] = field("Име на калкулатора", draft.name);
-  name.maxLength = 120;
-  const [resultLabel, result] = field("Пояснение към резултата (по избор)", "");
-  const [abbrLabel, resultAbbr] = field("Съкращение на резултата (по избор)", "");
-  const [unitLabel, resultUnit] = field("Мерна единица на резултата (по избор)", "");
-  result.maxLength = 120;
-  resultAbbr.maxLength = 16;
-  resultUnit.maxLength = 24;
-  const visibilityLabel = document.createElement("label");
-  const visible = document.createElement("input");
-  visible.type = "checkbox";
-  visibilityLabel.append(visible, " Показвай резултата");
-  visibilityLabel.className = "formula-visibility";
-  const strip = document.createElement("div");
-  strip.className = "formula-strip";
-  strip.setAttribute("aria-label", "Елементи на формулата");
-  const controls = document.createElement("div");
-  controls.className = "formula-strip";
-  const digits = document.createElement("div");
-  digits.className = "formula-strip";
-  const details = document.createElement("div");
-  details.className = "formula-field";
-  const choice = document.createElement("select");
-  const picker = document.createElement("label");
-  picker.textContent = "Формула";
-  picker.append(choice);
-  const rowsBar = document.createElement("div");
-  rowsBar.className = "formula-strip";
+  function newNumber(): Token {
+    const id = freshFormulaId("field");
+    draft.parameters.push({ id, label: "Число", default: NaN });
+    added.add(id);
+    return ref(id);
+  }
+  function newRow(): FormulaRow {
+    const row = addFormulaRow(rows, draft);
+    row.tokens.push(newNumber());
+    rows.push(row);
+    return row;
+  }
+  if (!rows.length) newRow();
 
-  function caption(row: FormulaRow): string {
-    return row.result?.abbreviation || row.result?.label || row.id;
+  const root = document.createElement("div");
+  root.className = "formula-editor";
+  const name = input("Име на калкулатора", draft.name);
+  name.placeholder = "Име на калкулатора";
+  name.className = "formula-name";
+  const sheets = document.createElement("div");
+  sheets.className = "formula-sheets";
+  root.append(name, sheets);
+
+  function resultName(row: FormulaRow): string {
+    return row.result && !/^R\d+$/u.test(row.result.label) ? row.result.label : "";
+  }
+  function parameter(id: string | undefined): Parameter | undefined {
+    return draft.parameters.find(value => value.id === id);
+  }
+  function fieldName(id: string): string {
+    const field = parameter(id);
+    const constant = draft.constants.find(value => value.id === id);
+    return field && field.label !== "Число" ? field.label : format.format(field?.default ?? constant?.value ?? NaN);
+  }
+  function build(): Calculator {
+    const used = new Set(rows.flatMap(row => [...formulaReferences(row.tokens)]));
+    const parameters = draft.parameters.filter(field => !added.has(field.id) || used.has(field.id));
+    return applyFormulaRows({ ...draft, parameters, name: name.value.trim() || defaultName }, rows, reordered);
   }
 
-  function storeResult(): void {
-    const previous = active.result;
-    if (!previous && !result.value.trim() && !resultAbbr.value.trim() && !resultUnit.value.trim() && !visible.checked) return;
-    const fallback = active.id.split("_")[0];
-    const output = {
-      ...previous,
-      id: previous?.id ?? freshFormulaId("result"),
-      ref: previous?.ref ?? active.id,
-      label: result.value.trim() || resultAbbr.value.trim() || fallback,
-    };
-    if (resultAbbr.value.trim()) output.abbreviation = resultAbbr.value.trim(); else delete output.abbreviation;
-    if (resultUnit.value.trim()) output.unit = resultUnit.value.trim(); else delete output.unit;
-    if (visible.checked) delete output.hidden; else output.hidden = true;
-    active.result = output;
-  }
-
-  function setTarget(row: FormulaRow): void {
-    active = row;
-    result.value = row.result?.label === row.result?.abbreviation ? "" : row.result?.label ?? "";
-    resultAbbr.value = row.result?.abbreviation ?? "";
-    resultUnit.value = row.result?.unit ?? "";
-    visible.checked = !!row.result && !row.result.hidden;
-    selected = -1;
-    replacement = false;
-    drawRows();
-    draw();
-  }
-
-  function drawRows(): void {
-    choice.replaceChildren(...rows.map(row => new Option(caption(row), row.id)));
-    choice.value = active.id;
-    rowsBar.replaceChildren(control("Добави формула", () => {
-      storeResult();
-      const row = addFormulaRow(rows, draft);
-      rows.push(row);
-      setTarget(row);
-    }));
-    const index = rows.indexOf(active);
-    for (const [direction, caption] of [[-1, "Формула нагоре"], [1, "Формула надолу"]] as const) {
-      const button = control(caption, () => {
-        storeResult();
-        const next = index + direction;
-        [rows[index], rows[next]] = [rows[next], rows[index]];
-        reordered = true;
-        drawRows();
-        draw();
-      });
-      button.disabled = !rows[index + direction];
-      rowsBar.append(button);
+  const outputs = new Map<string, HTMLOutputElement>();
+  function updateResults(): void {
+    const formulas = new Map<string, Expression>();
+    for (const row of rows) {
+      try { formulas.set(row.id, compileFormula(row.tokens)); }
+      catch { /* An incomplete row does not hide other results. */ }
     }
-    const remove = control("Изтрий формула", () => {
+    const numbers = draft.parameters.filter(field => Number.isFinite(field.default));
+    for (const row of rows) {
+      const output = outputs.get(row.id);
+      if (!output) continue;
+      let value = "—";
       try {
-        assertUnused(rows, active.id);
-        details.replaceChildren();
-        const warning = document.createElement("p");
-        warning.textContent = `Да се изтрие ли формула „${caption(active)}“?`;
-        details.append(warning, control("Потвърди изтриването", () => {
-          rows.splice(index, 1);
-          setTarget(rows[Math.max(0, index - 1)]);
-        }), control("Отказ", () => details.replaceChildren()));
-      } catch (error) { report(error); }
-    });
-    remove.disabled = rows.length <= 1;
-    rowsBar.append(remove);
-  }
-
-  choice.onchange = () => {
-    storeResult();
-    setTarget(rows.find(row => row.id === choice.value)!);
-  };
-
-  function reuse(formulas: boolean): void {
-    details.replaceChildren();
-    const options = document.createElement("select");
-    const referenceRows = new Map(rows.filter(row => !isDirectResult(row)).map(row => [row.id, row.tokens]));
-    const items = formulas
-      ? rows.filter(row => !isDirectResult(row) && row.tokens.length && !dependsOn(referenceRows, row.id, active.id))
-        .map(row => ({ id: row.id, label: caption(row) }))
-      : [...draft.parameters.map(row => ({ id: row.id, label: row.abbreviation ?? (row.label === "Число" ? String(row.default) : row.label) })),
-        ...draft.constants.map(row => ({ id: row.id, label: row.id }))];
-    if (!items.length) {
-      details.textContent = formulas ? "Няма достъпни резултати от други формули." : "Все още няма числови полета.";
-      return;
+        const expression = formulas.get(row.id);
+        if (expression === undefined) throw new CalculatorError("Незавършена формула.");
+        // The editor always refers to formulas by their persistent IDs.
+        const candidate: Calculator = {
+          ...draft, parameters: numbers,
+          formulas: [...formulas].map(([id, expression]) => ({ id, expression })),
+          results: [{ id: "preview", label: "Резултат", ref: row.id }],
+        };
+        const calculated = calculate(candidate, new Map())[0];
+        if (Number.isFinite(calculated)) value = format.format(calculated);
+      } catch { /* Blank, invalid and incomplete operands are shown as a dash. */ }
+      if (output.value !== value) output.value = value;
     }
-    for (const item of items) options.add(new Option(item.label, item.id));
-    const label = document.createElement("label");
-    label.textContent = formulas ? "Избери резултат" : "Избери числово поле";
-    label.append(options);
-    details.append(label, control("Вмъкни", () => put({ expression: { ref: options.value } })));
-    if (formulas) return;
-    details.append(control("Редактирай поле", () => editNumber({ expression: { ref: options.value } }, false)),
-      control("Изтрий поле", () => {
-      try {
-        assertUnused(rows, options.value);
-        const id = options.value;
-        const warning = document.createElement("p");
-        warning.textContent = `Да се изтрие ли поле „${options.selectedOptions[0].textContent}“?`;
-        details.replaceChildren(warning, control("Потвърди изтриването на полето", () => {
-          draft.parameters = draft.parameters.filter(row => row.id !== id);
-          draft.constants = draft.constants.filter(row => row.id !== id);
-          reuse(false);
-        }), control("Отказ", () => reuse(false)));
-      } catch (error) { report(error); }
-    }));
   }
 
-  function put(token: Token): void {
-    const index = selected < 0 ? active.tokens.length : selected + Number(!replacement);
-    active.tokens.splice(index, Number(replacement && selected >= 0), token);
-    selected = index;
-    replacement = false;
-    draw();
+  function resultMeta(row: FormulaRow): NonNullable<FormulaRow["result"]> {
+    return row.result ??= { id: freshFormulaId("result"), ref: row.id, label: "Резултат", hidden: true };
   }
 
-  function label(token: Token): string {
-    if (typeof token === "string") return token;
-    const value = token.expression;
-    if (typeof value === "number") return String(value);
-    if ("ref" in value) {
-      const field = draft.parameters.find(parameter => parameter.id === value.ref);
-      if (field) return field.abbreviation ?? (field.label === "Число" ? String(field.default) : field.label);
-      const formula = rows.find(row => row.id === value.ref);
-      return formula ? caption(formula) : value.ref;
-    }
-    if ("table" in value) return `Таблица: ${value.table}`;
-    return "if" in value ? "Условие" : value.op;
-  }
+  function render(): void {
+    sheets.replaceChildren();
+    outputs.clear();
+    for (const [index, row] of rows.entries()) {
+      const section = document.createElement("section");
+      section.className = "formula-sheet";
+      section.setAttribute("aria-label", `Формула ${index + 1}`);
+      const tokens = document.createElement("div");
+      tokens.className = "formula-tokens";
+      const toolbar = document.createElement("div");
+      toolbar.className = "formula-keypad";
+      let selected: number | undefined;
+      let focusedOperand: number | undefined;
 
-  function editNumber(token?: Token, insert = true): void {
-    details.replaceChildren();
-    const value = typeof token === "object" ? token.expression : undefined;
-    const ref = typeof value === "object" && "ref" in value ? value.ref : undefined;
-    const parameter = draft.parameters.find(row => row.id === ref);
-    const constant = draft.constants.find(row => row.id === ref);
-    const existing = parameter?.default ?? constant?.value ?? (typeof value === "number" ? value : undefined);
-    const [valueLabel, number] = field("Стойност", existing === undefined ? "" : String(existing), "number");
-    const [abbreviationLabel, abbreviation] = field("Съкращение (по избор)", parameter?.abbreviation ?? "");
-    const [hintLabel, hint] = field("Пояснение (по избор)", parameter?.label === parameter?.id ? "" : parameter?.label ?? "");
-    const [unitLabel, unit] = field("Мерна единица (по избор)", parameter?.unit ?? "");
-    const [choicesLabel, choices] = field("Стойности за избор (по избор, разделени с ;)", parameter?.choices?.join("; ") ?? "");
-    abbreviation.maxLength = 16;
-    hint.maxLength = 120;
-    unit.maxLength = 24;
-    details.append(valueLabel, abbreviationLabel, hintLabel, unitLabel, choicesLabel);
-    details.append(control(token ? "Приложи поле" : "Добави поле", () => {
-      try {
-        const numeric = parseDecimal(number.value);
-        const options = choices.value.trim() ? choices.value.split(";").map(parseDecimal) : undefined;
-        if (!Number.isFinite(numeric) || options?.some(value => !Number.isFinite(value))) {
-          throw new CalculatorError("Въведете валидни числови стойности.");
-        }
-        if (options && (new Set(options).size !== options.length || !options.includes(numeric))) {
-          throw new CalculatorError("Стойността трябва да е в списъка и изборите трябва да са уникални.");
-        }
-        const id = parameter?.id ?? constant?.id ?? freshFormulaId("field");
-        const row: Parameter = { ...parameter, id, label: hint.value.trim() || abbreviation.value.trim() || "Число", default: numeric };
-        for (const [key, val] of [["abbreviation", abbreviation.value.trim()], ["unit", unit.value.trim()]] as const) {
-          if (val) row[key] = val; else delete row[key];
-        }
-        if (options) row.choices = options; else delete row.choices;
-        if (constant) draft.constants = draft.constants.filter(current => current.id !== id);
-        if (parameter) draft.parameters[draft.parameters.indexOf(parameter)] = row;
-        else draft.parameters.push(row);
-        if (insert) {
-          replacement = token !== undefined;
-          put({ expression: { ref: id } });
+
+      function modify(next: Token, useSelection = false): void {
+        const items = row.tokens;
+        const chosen = useSelection ? selected : undefined;
+        const last = items.at(-1);
+        let focus: number | undefined;
+        const blank = (item: Token | undefined) => {
+          const id = item && tokenRef(item);
+          return !!id && added.has(id) && !Number.isFinite(parameter(id)?.default);
+        };
+        if (chosen !== undefined) {
+          items[chosen] = next;
+        } else if (operators.has(next)) {
+          const after = focusedOperand === undefined ? items.length : focusedOperand + 1;
+          if (after < items.length && typeof items[after] === "object") {
+            items.splice(after, 0, next);
+            focus = after + 1;
+          } else if (blank(last) && operators.has(items[items.length - 2])) {
+            items[items.length - 2] = next;
+            focus = items.length - 1;
+          } else if (last && !blank(last) && last !== "(") {
+            items.push(next, newNumber());
+            focus = items.length - 1;
+          }
+        } else if (next === "(") {
+          if (blank(last)) items.splice(items.length - 1, 0, "(");
+          else if (!last || last === "(") items.push("(", newNumber());
+          else items.push("×", "(", newNumber());
+          focus = items.length - 1;
+        } else if (next === ")") {
+          const balance = items.reduce((total, item) => total + Number(item === "(") - Number(item === ")"), 0);
+          if (balance > 0 && last && !blank(last) && !operators.has(last) && last !== "(") items.push(")");
+        } else if (!last || last === "(" || operators.has(last)) {
+          items.push(next);
+        } else if (blank(last)) {
+          items[items.length - 1] = next;
         } else {
-          draw();
+          items.push("+", next);
         }
-      } catch (error) { report(error); }
-    }), control("Отказ от полето", () => { replacement = false; details.replaceChildren(); }));
-    number.focus();
-  }
+        selected = focusedOperand = undefined;
+        renderTokens(focus);
+      }
 
-  function draw(): void {
-    details.replaceChildren();
-    strip.replaceChildren();
-    controls.replaceChildren();
-    if (!active.tokens.length) strip.textContent = "Добавете число.";
-    active.tokens.forEach((token, index) => {
-      const button = control(label(token), () => { selected = index; replacement = false; draw(); });
-      button.setAttribute("aria-pressed", String(selected === index));
-      strip.append(button);
-    });
-    const token = active.tokens[selected];
-    if (token === undefined) return;
-    if (typeof token === "string") {
-      controls.append(control("Замени знак", () => { replacement = true; details.textContent = "Изберете нов знак."; }));
-    } else if (typeof token.expression === "number" || ("ref" in token.expression &&
-      [...draft.parameters, ...draft.constants].some(row => "ref" in token.expression && row.id === token.expression.ref))) {
-      controls.append(control("Редактирай число", () => editNumber(token)));
-    }
-    for (const [direction, caption] of [[-1, "← Наляво"], [1, "Надясно →"]] as const) {
-      const button = control(caption, () => {
-        const next = selected + direction;
-        [active.tokens[next], active.tokens[selected]] = [active.tokens[selected], active.tokens[next]];
-        selected = next;
-        replacement = false;
-        draw();
+      function renderTokens(focus?: number): void {
+        tokens.replaceChildren();
+        row.tokens.forEach((token, tokenIndex) => {
+          const line = document.createElement("div");
+          const remove = button("×", () => {
+            row.tokens.splice(tokenIndex, 1);
+            // Deleting an operand also removes an adjacent binary operator.
+            if (typeof token === "object") {
+              if (operators.has(row.tokens[tokenIndex - 1])) row.tokens.splice(tokenIndex - 1, 1);
+              else if (operators.has(row.tokens[tokenIndex])) row.tokens.splice(tokenIndex, 1);
+            }
+            if (!row.tokens.length) row.tokens.push(newNumber());
+            selected = focusedOperand = undefined;
+            renderTokens();
+          }, `Премахни елемент ${tokenIndex + 1}`);
+          remove.className = "formula-remove";
+          if (typeof token === "string") {
+            line.className = "formula-sign";
+            const change = button(token, () => {
+              selected = selected === tokenIndex ? undefined : tokenIndex;
+              renderTokens();
+              tokens.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+            }, `Смени знак ${token}`);
+            change.setAttribute("aria-pressed", String(selected === tokenIndex));
+            line.append(change, remove);
+          } else {
+            line.className = "formula-operand";
+            const id = tokenRef(token);
+            const field = parameter(id);
+            const constant = draft.constants.find(value => value.id === id);
+            const literal = typeof token.expression === "number" ? token.expression : undefined;
+            if (field || constant || literal !== undefined) {
+              const explanation = input(`Пояснение ${tokenIndex + 1}`, field?.label === "Число" ? "" : field?.label ?? constant?.id ?? "");
+              explanation.placeholder = "Пояснение";
+              explanation.onfocus = () => { focusedOperand = tokenIndex; };
+              const existing = field?.default ?? constant?.value ?? literal!;
+              const number = input(`Число ${tokenIndex + 1}`,
+                (id && typed.get(id)) ?? (Number.isFinite(existing) ? String(existing).replace(".", ",") : ""), true);
+              number.onfocus = () => { focusedOperand = tokenIndex; };
+              if (id) {
+                explanation.dataset.fieldLabel = id;
+                number.dataset.fieldValue = id;
+              }
+              explanation.oninput = () => {
+                if (field) {
+                  field.label = explanation.value.trim() || "Число";
+                } else {
+                  // Giving a literal or legacy constant a label makes it a named input.
+                  const newId = constant?.id ?? freshFormulaId("field");
+                  draft.parameters.push({ id: newId, label: explanation.value.trim() || "Число", default: parseDecimal(number.value) });
+                  if (constant) draft.constants = draft.constants.filter(value => value !== constant);
+                  else added.add(newId);
+                  row.tokens[tokenIndex] = ref(newId);
+                  renderTokens();
+                  const current = tokens.querySelector<HTMLInputElement>(`[data-field-label="${newId}"]`);
+                  current?.focus();
+                  current?.setSelectionRange(current.value.length, current.value.length);
+                }
+                if (id) root.querySelectorAll<HTMLInputElement>(`[data-field-label="${id}"]`).forEach(item => {
+                  if (item !== explanation) item.value = explanation.value;
+                });
+              };
+              number.oninput = () => {
+                const value = parseDecimal(number.value);
+                const currentField = parameter(id);
+                const currentConstant = draft.constants.find(item => item.id === id);
+                if (currentField) currentField.default = value;
+                else if (currentConstant) currentConstant.value = value;
+                else {
+                  row.tokens[tokenIndex] = { expression: value };
+                }
+                if (id) {
+                  typed.set(id, number.value);
+                  root.querySelectorAll<HTMLInputElement>(`[data-field-value="${id}"]`).forEach(item => {
+                    if (item !== number) item.value = number.value;
+                  });
+                }
+                updateResults();
+              };
+              line.append(explanation, number, remove);
+              if (focus === tokenIndex) queueMicrotask(() => number.focus());
+            } else {
+              const label = document.createElement("span");
+              const referenced = rows.find(item => item.id === id);
+              label.textContent = referenced ? resultName(referenced) || `Резултат от формула ${rows.indexOf(referenced) + 1}`
+                : "Разширено изчисление";
+              line.append(label, remove);
+            }
+          }
+          tokens.append(line);
+        });
+        updateResults();
+      }
+
+      const keypadButtons = signs.map(sign => button(sign, () => modify(sign, selected !== undefined)));
+      const outputLine = document.createElement("div");
+      outputLine.className = "formula-output";
+      const description = input(`Пояснение на резултат ${index + 1}`, resultName(row));
+      description.placeholder = "Резултат";
+      description.oninput = () => { resultMeta(row).label = description.value.trim() || "Резултат"; };
+      const output = document.createElement("output");
+      output.setAttribute("aria-label", `Резултат ${index + 1}`);
+      outputLine.append(description, output);
+      outputs.set(row.id, output);
+      toolbar.append(...keypadButtons, button("=", () => { updateResults(); description.focus(); }, "Резултат"));
+
+      const options = document.createElement("details");
+      options.className = "formula-options";
+      const summary = document.createElement("summary");
+      summary.className = "button";
+      summary.textContent = "⋯";
+      summary.setAttribute("aria-label", "Още действия за формулата");
+      const menu = document.createElement("div");
+      const inputs = [
+        ...draft.parameters.filter(field => Number.isFinite(field.default)).map(field => field.id),
+        ...draft.constants.map(field => field.id),
+      ];
+      for (const id of inputs) menu.append(button(`Вмъкни число · ${fieldName(id)}`, () => {
+        modify(ref(id));
+        options.open = false;
+      }));
+      const graph = new Map(rows.map(item => [item.id, item.tokens]));
+      for (const [position, previous] of rows.slice(0, index).entries()) {
+        if (dependsOn(graph, previous.id, row.id)) continue;
+        const target = previous.id;
+        menu.append(button(`Вмъкни резултат · ${resultName(previous) || `Формула ${position + 1}`}`, () => {
+          modify(ref(target));
+          options.open = false;
+        }));
+      }
+      const visibility = document.createElement("label");
+      const visible = document.createElement("input");
+      visible.type = "checkbox";
+      visible.checked = !!row.result && !row.result.hidden;
+      visible.onchange = () => { resultMeta(row).hidden = !visible.checked; };
+      visibility.append(visible, " Показвай резултата");
+      menu.append(visibility);
+      for (const [shift, label] of [[-1, "Премести нагоре"], [1, "Премести надолу"]] as const) {
+        if (rows[index + shift]) menu.append(button(label, () => {
+          [rows[index], rows[index + shift]] = [rows[index + shift], row];
+          reordered = true;
+          render();
+        }));
+      }
+      if (rows.length > 1) menu.append(button("Изтрий формулата", () => {
+        try {
+          assertUnused(rows, row.id);
+          rows.splice(index, 1);
+          render();
+        } catch (error) { report(error); }
+      }));
+      options.append(summary, menu);
+      // Refresh editable choices when the menu is opened, without disturbing input focus.
+      options.addEventListener("toggle", () => {
+        if (!options.open) return;
+        for (const item of menu.querySelectorAll("[data-new-reuse]")) item.remove();
+        for (const field of draft.parameters) {
+          if (inputs.includes(field.id) || !Number.isFinite(field.default)) continue;
+          const item = button(`Вмъкни число · ${fieldName(field.id)}`, () => {
+            modify(ref(field.id));
+            options.open = false;
+          });
+          item.dataset.newReuse = "";
+          menu.prepend(item);
+        }
       });
-      button.disabled = selected + direction < 0 || selected + direction >= active.tokens.length;
-      controls.append(button);
+      const heading = document.createElement("header");
+      const number = document.createElement("h3");
+      number.textContent = `Формула ${index + 1}`;
+      heading.append(number, options);
+      section.append(heading, tokens, toolbar, outputLine);
+      sheets.append(section);
+      renderTokens();
     }
-    controls.append(control("Премахни", () => {
-      active.tokens.splice(selected, 1);
-      selected = Math.min(selected - 1, active.tokens.length - 1);
-      replacement = false;
-      draw();
-    }), control("В края", () => { selected = -1; replacement = false; draw(); }));
+    sheets.append(button("Добави формула", () => { newRow(); render(); }, "Добави формула"));
   }
-
-  digits.append(control("Число", () => { replacement = false; editNumber(); }));
-  for (const sign of signs) digits.append(control(sign, () => put(sign)));
-  const equals = control("=", () => {
-    try {
-      storeResult();
-      const next = { ...draft, name: name.value.trim() || "Нов калкулатор" };
-      finish(applyFormulaRows(next, rows, reordered));
-    } catch (error) { report(error); }
-  });
-  equals.classList.add("primary");
-  equals.setAttribute("aria-label", "= Изчисли формулата");
-  digits.append(equals);
-  const reuseBar = document.createElement("div");
-  reuseBar.className = "formula-strip";
-  reuseBar.append(control("Съществуващо поле", () => { replacement = false; reuse(false); }),
-    control("Резултат от формула", () => { replacement = false; reuse(true); }));
-  editor.append(nameLabel, picker, rowsBar, strip, controls, reuseBar, digits, details, abbrLabel, resultLabel, unitLabel, visibilityLabel);
-  setTarget(active);
-  return editor;
+  render();
+  return { element: root, build };
 }

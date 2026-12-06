@@ -12,7 +12,7 @@ test("manifest and installation icons", async () => {
   assert.equal(manifest.name, "WorkCalc");
   assert.equal(manifest.short_name, "WorkCalc");
   assert.equal(manifest.id, "./");
-  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "1.0.0" });
+  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "1.0.1" });
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.display, "standalone");

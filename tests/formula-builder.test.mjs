@@ -104,3 +104,27 @@ test("imported direct and multiple outputs stay compatible during visual editing
   rows[1].tokens.push("+", number(1));
   assert.deepEqual(calculate(applyFormulaRows(draft, rows, false), new Map()), [19, 15, 15]);
 });
+
+test("untouched imported definitions round-trip through the inline builder projection", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const docs = await readFile(new URL("../CALCULATOR_FORMAT.md", import.meta.url), "utf8");
+  const definitions = [...docs.matchAll(/```json\n([\s\S]+?)\n```/gu)].flatMap(match => decodeCalculators(match[1]));
+  for (const definition of definitions) {
+    const rebuilt = applyFormulaRows(definition, formulaRows(definition), false);
+    assert.deepEqual(rebuilt, definition);
+    assert.deepEqual(calculate(rebuilt, new Map()), calculate(definition, new Map()));
+  }
+});
+
+test("reusing a direct imported result keeps a link to the inline row when it is edited", () => {
+  const old = { ...base, formulas: [], results: [{ id: "output", label: "Ширина", ref: "ceiling" }] };
+  const rows = formulaRows(old);
+  const dependent = addFormulaRow(rows, old);
+  dependent.tokens = [ref(rows[0].id), "×", number(2)];
+  rows.push(dependent);
+  const saved = applyFormulaRows(old, rows, false);
+  assert.deepEqual(calculate(saved, new Map()), [18, 36]);
+  assert.equal(saved.results[0].id, "output");
+  rows[0].tokens.push("+", number(3));
+  assert.deepEqual(calculate(applyFormulaRows(old, rows, false), new Map()), [21, 42]);
+});
