@@ -12,7 +12,7 @@ test("manifest and installation icons", async () => {
   assert.equal(manifest.name, "WorkCalc");
   assert.equal(manifest.short_name, "WorkCalc");
   assert.equal(manifest.id, "./");
-  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "1.0.2" });
+  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "1.0.3" });
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.display, "standalone");
@@ -71,7 +71,7 @@ test("worker precaches app resources, isolates cache, and handles offline naviga
   });
 
   const dispatch = event => new Promise(resolve => handlers.get(event)({ waitUntil: resolve }));
-  assert.equal(handlers.has("message"), false);
+  assert.equal(handlers.has("message"), true);
   await assert.rejects(dispatch("install"), /integrity mismatch/u);
   assert.deepEqual([...cachesByName.keys()], [previous, other]);
   assert.equal(claimed, false);

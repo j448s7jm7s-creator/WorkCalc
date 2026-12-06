@@ -16,8 +16,6 @@ if (matchMedia("(display-mode: standalone)").matches) {
   document.querySelector<HTMLDetailsElement>("#install")!.hidden = true;
 }
 
-const updateStatus = document.querySelector<HTMLParagraphElement>("#update-status")!;
-void registerPWA(offlineStatus, updateStatus);
 
 const library = document.querySelector<HTMLElement>("#library")!;
 const folderTitle = document.querySelector<HTMLHeadingElement>("#folder-title")!;
@@ -48,6 +46,23 @@ let entries: Entry[] = [];
 let current: string | null = null;
 let busy = false;
 let submit: (() => Promise<void>) | undefined;
+
+async function settleLibraryWrites(): Promise<boolean> {
+  if (!database || busy || document.querySelector("dialog[open]")) return false;
+  const transaction = database.transaction(Array.from(database.objectStoreNames), "readwrite");
+  return new Promise(resolve => {
+    transaction.oncomplete = () => resolve(true);
+    transaction.onabort = () => resolve(false);
+  });
+}
+
+void registerPWA(offlineStatus, {
+  status: document.querySelector("#update-status")!,
+  details: document.querySelector("#release")!,
+  check: document.querySelector("#check-update")!,
+  apply: document.querySelector("#apply-update")!,
+  settle: settleLibraryWrites,
+});
 
 function showFolder(id: string | null): void {
   search.value = "";

@@ -86,7 +86,12 @@
     </dialog>
     <footer>
       <p id="offline-status" role="status"></p>
-      <p id="update-status" role="status" hidden>Налична е нова версия. Завършете работата си и затворете всички прозорци на WorkCalc. Новата версия ще се зареди при следващото отваряне.</p>
+      <details id="release">
+        <summary>Версия <span id="app-version">__APP_VERSION__</span></summary>
+        <button id="check-update" class="button" type="button" disabled>Провери за обновяване</button>
+        <button id="apply-update" class="button primary" type="button" hidden>Обнови</button>
+        <p id="update-status" role="status" hidden></p>
+      </details>
       <p id="storage-status" role="status"></p>
       <button id="backup-open" class="button" type="button" disabled>Резервни копия</button>
       <p id="backup-reminder"></p>

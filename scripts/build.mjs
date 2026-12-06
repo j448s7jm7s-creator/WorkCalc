@@ -15,6 +15,9 @@ await rm(dist, { recursive: true, force: true });
 for (const path of publicAssets) {
   await cp(new URL(`public/${path}`, root), new URL(path, dist), { recursive: true });
 }
+const index = new URL("index.html", dist);
+const html = await readFile(index, "utf8");
+await writeFile(index, html.replace("__APP_VERSION__", version));
 await writeFile(new URL("version.json", dist), JSON.stringify({ version }) + "\n");
 
 for (const file of await readdir(new URL("src/", root))) {

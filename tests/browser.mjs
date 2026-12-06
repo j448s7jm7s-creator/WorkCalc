@@ -55,6 +55,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
+    await page.getByText("Версия 1.0.3", { exact: true }).click();
+    await page.getByRole("button", { name: "Провери за обновяване" }).click();
+    await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
+    await page.getByText("Версия 1.0.3", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -341,7 +345,7 @@ test("статичен PWA проект, локално хранилище и р
     for (const count of [1, 2, 3, 10]) {
       await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
       await calculatorDialog.getByRole("button", { name: "Нов калкулатор", exact: true }).click();
-      const calculatorName = `Проверка с ${count} формули`;
+      const calculatorName = count === 2 ? "Tandembox" : `Проверка с ${count} формули`;
       await calculatorDialog.getByLabel("Име на калкулатора").fill(calculatorName);
       const expected = [];
       for (let row = 1; row <= count; row++) {
@@ -355,6 +359,10 @@ test("статичен PWA проект, локално хранилище и р
         assert.equal(await current.getByLabel(`Резултат ${row}`, { exact: true }).textContent(), String(left - right));
         expected.push(`Резултат ${row}: ${left - right}`);
       }
+      if (count === 2 && process.env.WORKCALC_SCREENSHOTS) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.screenshot({path: `${process.env.WORKCALC_SCREENSHOTS}/constructor.png`});
+      }
       await calculatorDialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
       const rendered = calculatorDialog.locator(".calculator-results p");
       await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
@@ -364,6 +372,11 @@ test("статичен PWA проект, локално хранилище и р
       await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
       await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
       assert.deepEqual(await rendered.allTextContents(), expected);
+      if (count === 2 && process.env.WORKCALC_SCREENSHOTS) {
+        await calculatorDialog.getByRole("button", { name: "Заключи Вход 1", exact: true }).click();
+        await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
+        await page.screenshot({path: `${process.env.WORKCALC_SCREENSHOTS}/calculator.png`});
+      }
       if (count === 10) {
         const input = calculatorDialog.getByLabel("Вход 1", { exact: true });
         await calculatorDialog.getByRole("button", { name: "Заключи Вход 1", exact: true }).click();

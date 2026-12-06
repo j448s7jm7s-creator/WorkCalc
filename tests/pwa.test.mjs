@@ -20,19 +20,20 @@ test("the app reports a waiting release without requesting activation or reloadi
   try {
     const offline = { textContent: "" };
     const update = { hidden: true };
-    await registerPWA(offline, update);
+    const apply = { hidden: true };
+    await registerPWA(offline, {status: update, apply, check: {}, details: {}});
     assert.equal(offline.textContent, "Готово за работа офлайн");
-    assert.equal(update.hidden, true);
+    assert.equal(apply.hidden, true);
     const newcomer = new EventTarget();
     registration.installing = newcomer;
     registration.dispatchEvent(new Event("updatefound"));
-    assert.equal(update.hidden, true);
+    assert.equal(apply.hidden, true);
     registration.waiting = newcomer;
     registration.installing = null;
     newcomer.dispatchEvent(new Event("statechange"));
-    assert.equal(update.hidden, false);
+    assert.equal(apply.hidden, false);
     registration.waiting = null;
     serviceWorker.dispatchEvent(new Event("controllerchange"));
-    assert.equal(update.hidden, true);
+    assert.equal(apply.hidden, true);
   } finally { Object.defineProperty(globalThis, "navigator", descriptor); }
 });

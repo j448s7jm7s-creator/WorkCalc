@@ -18,6 +18,21 @@ self.addEventListener("install", event => {
 });
 
 // The default waiting phase leaves every open editor on the previous release.
+self.addEventListener("message", event => {
+  const reply = event.ports[0];
+  const requester = event.source;
+  if (event.data !== "activate-update" || !reply || !requester?.url.startsWith(scope)) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (windows.some(client => client.url.startsWith(scope) && client.id !== requester.id)) {
+      reply.postMessage("other-windows");
+      return;
+    }
+    reply.postMessage("activating");
+    await self.skipWaiting();
+  })());
+});
+
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
