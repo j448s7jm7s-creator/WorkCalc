@@ -55,10 +55,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 1.0.3", { exact: true }).click();
+    await page.getByText("Версия 1.0.4", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 1.0.3", { exact: true }).click();
+    await page.getByText("Версия 1.0.4", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -402,6 +402,96 @@ test("статичен PWA проект, локално хранилище и р
       await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
       await calculatorDialog.getByRole("button", { name: "Затвори", exact: true }).click();
     }
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Нов калкулатор", exact: true }).click();
+    await calculatorDialog.getByLabel("Име на калкулатора").fill("Blum AVENTOS HK-XS");
+    await first.getByLabel("Пояснение 1", { exact: true }).fill("Общ отстъп");
+    await first.getByLabel("Число 1", { exact: true }).fill("100");
+    await first.getByRole("button", { name: "+", exact: true }).click();
+    await first.getByLabel("Пояснение 3", { exact: true }).fill("Преден кант");
+    await first.getByLabel("Число 3", { exact: true }).fill("37");
+    await first.getByLabel("Пояснение на резултат 1", { exact: true }).fill("Насрещник");
+    await calculatorDialog.getByRole("button", { name: "Добави формула", exact: true }).click();
+    await second.getByLabel("Още действия за формулата").click();
+    await second.getByRole("button", { name: "Вмъкни число · Общ отстъп", exact: true }).click();
+    await second.getByRole("button", { name: "+", exact: true }).click();
+    await second.getByLabel("Пояснение 3", { exact: true }).fill("Позиция");
+    await second.getByLabel("Число 3", { exact: true }).fill("40,5");
+    await second.getByLabel("Пояснение на резултат 2", { exact: true }).fill("Вертикален размер");
+
+    await calculatorDialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    const layout = calculatorDialog.getByRole("list", { name: "Подредба на елементите" });
+    const addLayout = async kind => {
+      await calculatorDialog.getByText("Добави елемент", { exact: true }).click();
+      await calculatorDialog.getByRole("button", { name: kind, exact: true }).click();
+    };
+    await addLayout("Секция");
+    await layout.getByRole("textbox", { name: "Секция", exact: true }).fill("Монтаж на страницата");
+    await addLayout("Разделител");
+    await addLayout("Подзаглавие");
+    await layout.getByRole("textbox", { name: "Подзаглавие", exact: true }).fill("Вертикално позициониране");
+    await addLayout("Пояснение");
+    await layout.getByRole("textbox", { name: "Пояснение", exact: true }).fill("37 мм от предния кант.");
+    await addLayout("Изображение");
+    const picture = await readFile(new URL("icons/icon-192.png", dist));
+    await calculatorDialog.locator('.calculator-layout-editor input[type=file]').setInputFiles({
+      name: "scheme.png", mimeType: "image/png", buffer: picture,
+    });
+    await layout.getByRole("textbox", { name: "Описание на изображението" }).fill("Техническа схема");
+    const move = async (item, direction, times = 1) => {
+      for (let index = 0; index < times; index++) await item.getByRole("button", { name: direction }).click();
+    };
+    await move(layout.locator('[data-kind="section"]'), "Нагоре", 5);
+    await move(layout.getByRole("listitem").filter({ hasText: /^Насрещник/ }), "Нагоре");
+    await move(layout.locator('[data-kind="divider"]'), "Нагоре", 2);
+    await move(layout.locator('[data-kind="subtitle"]'), "Нагоре", 2);
+    await move(layout.locator('[data-kind="text"]'), "Нагоре", 2);
+    await move(layout.locator('[data-kind="image"]'), "Нагоре", 2);
+    const order = ["section", "input", "input", "result", "divider", "subtitle", "text", "image", "input", "result"];
+    assert.deepEqual(await layout.getByRole("listitem").evaluateAll(items => items.map(item => item.dataset.kind)), order);
+    assert.equal(await calculatorDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await calculatorDialog.getByRole("button", { name: "Формули", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    assert.deepEqual(await layout.getByRole("listitem").evaluateAll(items => items.map(item => item.dataset.kind)), order);
+    await calculatorDialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    const arranged = calculatorDialog.locator(".calculator-arranged");
+    await arranged.getByText("Вертикален размер: 140,5", { exact: true }).waitFor();
+    assert.deepEqual(await arranged.locator(":scope > :not([hidden])").evaluateAll(items => items.map(item => item.tagName)),
+      ["H3", "H4", "DIV", "DIV", "P", "HR", "H5", "P", "IMG", "DIV", "P"]);
+    const shared = arranged.getByLabel("Общ отстъп", { exact: true });
+    assert.equal(await shared.count(), 1);
+    await shared.fill("101");
+    await arranged.getByText("Насрещник: 138", { exact: true }).waitFor();
+    await arranged.getByText("Вертикален размер: 141,5", { exact: true }).waitFor();
+    await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
+    await arranged.getByRole("button", { name: "Заключи Общ отстъп", exact: true }).click();
+    await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Blum AVENTOS HK-XS", exact: true }).click();
+    await arranged.getByText("Вертикален размер: 141,5", { exact: true }).waitFor();
+    const schemeImage = arranged.getByRole("img", { name: "Техническа схема" });
+    await schemeImage.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector(".calculator-arranged img")?.naturalWidth > 0);
+    assert.equal(await shared.inputValue(), "101");
+    assert.equal(await shared.getAttribute("readonly"), "");
+    assert.equal(await calculatorDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await more();
+    await calculatorDialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    await move(layout.locator('[data-kind="text"]'), "Нагоре");
+    await calculatorDialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    assert.equal(await arranged.locator("p + h5").textContent(), "Вертикално позициониране");
+    if (process.env.WORKCALC_SCREENSHOTS) await page.screenshot({path: `${process.env.WORKCALC_SCREENSHOTS}/sections.png`});
+    await more();
+    await calculatorDialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    await layout.getByRole("textbox", { name: "Секция", exact: true }).fill("Незаписана промяна");
+    await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
+    await arranged.getByRole("heading", { name: "Монтаж на страницата", exact: true }).waitFor();
+    assert.equal(await arranged.getByText("Незаписана промяна", { exact: true }).count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

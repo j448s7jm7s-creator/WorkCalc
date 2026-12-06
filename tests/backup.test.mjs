@@ -48,6 +48,12 @@ test("full backup restores original IDs, mixed hierarchy, PDF bytes and position
     name: "Разкрой", parameters: [{ id: "n", label: "Ширина", default: 10 }], constants: [], tables: [],
     formulas: [{ id: "result", expression: { op: "mul", args: [{ ref: "n" }, 2] } }],
     results: [{ id: "size", label: "Размер", ref: "result" }],
+    layout: [
+      { kind: "section", text: "Размери" },
+      { kind: "input", ref: "n" },
+      { kind: "image", alt: "Схема", data: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=" },
+      { kind: "result", ref: "size" },
+    ],
   }], undefined, { pdfId: pdf.id });
   await updateCalculatorValues(db, calc, new Map([["n", 17.5]]));
   const note = await createNote(db, folder.id);

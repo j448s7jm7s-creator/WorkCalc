@@ -1,3 +1,6 @@
+import { validateLayout } from "./calculator-layout.js";
+import type { LayoutItem } from "./calculator-layout.js";
+
 export type Expression = number | { ref: string } | { op: string; args: Expression[] } |
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
@@ -12,6 +15,7 @@ export type Calculator = {
   tables: { id: string; rows: [number, number][] }[];
   formulas: { id: string; expression: Expression }[];
   results: CalculatorResult[];
+  layout?: LayoutItem[];
 };
 
 const math = new Map<string, [number, (...values: number[]) => number]>([
@@ -64,7 +68,7 @@ function label(record: Record<string, unknown>, path: string): void {
 }
 
 export function validateCalculator(value: unknown): Calculator {
-  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description"]);
+  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description", "layout"]);
   const title = text(shape.name, "name");
   if (Object.hasOwn(shape, "description")) text(shape.description, "description", 1000);
   const namespace = new Set<string>();
@@ -187,6 +191,7 @@ export function validateCalculator(value: unknown): Calculator {
     }
   }
   const calculator = value as Calculator;
+  if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
   try {
     calculate(calculator, new Map());
   } catch (error) {

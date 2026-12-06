@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { arrangeCalculator } from "../dist/calculator-layout.js";
+import { calculatorResultEntries } from "../dist/calculator-display.js";
+import { decodeCalculators, encodeCalculators, validateCalculator, withCalculatorValues } from "../dist/calculator.js";
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=";
+const definition = {
+  name: "Blum AVENTOS HK-XS",
+  parameters: [{ id: "shared", label: "Отстъп", default: 100, locked: true }],
+  constants: [], tables: [],
+  formulas: [
+    { id: "width", expression: { op: "add", args: [{ ref: "shared" }, 37] } },
+    { id: "height", expression: { op: "add", args: [{ ref: "shared" }, 40.5] } },
+    { id: "depth", expression: 30.5 },
+  ],
+  results: [
+    { id: "widthOut", ref: "width", label: "Насрещник", unit: "мм" },
+    { id: "heightOut", ref: "height", label: "Височина", unit: "мм" },
+  ],
+};
+const layout = [
+  { kind: "section", text: "Насрещник на страницата" },
+  { kind: "input", ref: "shared" },
+  { kind: "text", text: "37 мм от предния кант." },
+  { kind: "result", ref: "widthOut" },
+  { kind: "divider" },
+  { kind: "subtitle", text: "Позициониране" },
+  { kind: "image", data: png, alt: "Схема" },
+  { kind: "result", ref: "heightOut" },
+  { kind: "result", ref: "formula:depth" },
+];
+
+test("layout and image round-trip without changing shared calculation, locks or legacy results", () => {
+  const [copy] = decodeCalculators(encodeCalculators([{ ...definition, layout }]));
+  assert.deepEqual(copy.layout, layout);
+  assert.deepEqual(arrangeCalculator(copy), layout);
+  assert.equal(copy.parameters[0].locked, true);
+  assert.deepEqual([...calculatorResultEntries(copy).values()], ["Насрещник: 137 мм", "Височина: 140,5 мм", "Резултат 3: 30,5"]);
+  const updated = withCalculatorValues(copy, new Map([["shared", 101]]));
+  assert.deepEqual([...calculatorResultEntries(updated).values()], ["Насрещник: 138 мм", "Височина: 141,5 мм", "Резултат 3: 30,5"]);
+  assert.deepEqual(arrangeCalculator(definition).map(item => item.kind), ["input", "result", "result", "result"]);
+});
+test("formula edits retain placement and missing inputs/results are appended exactly once", () => {
+  const edited = {
+    ...definition,
+    parameters: [...definition.parameters, { id: "extra", label: "Друг размер", default: 1 }],
+    results: [{ ...definition.results[0], hidden: true }, definition.results[1], { id: "depthOut", ref: "depth", label: "Дълбочина" }],
+  };
+  const draft = arrangeCalculator(edited, layout);
+  assert.deepEqual(draft.filter(item => "ref" in item).map(item => item.ref), ["shared", "heightOut", "depthOut", "extra"]);
+  assert.equal(arrangeCalculator(definition, []).length, 4);
+  validateCalculator({ ...edited, layout: draft });
+});
+test("layout rejects unknown/duplicate placements, HTML image URLs and oversized payloads", () => {
+  for (const invalid of [
+    [{ kind: "input", ref: "missing" }], [layout[1], layout[1]],
+    [{ kind: "image", data: "https://example.com/image.png", alt: "" }],
+    [{ kind: "image", data: png.replace("image/png", "image/svg+xml"), alt: "" }],
+    [{ kind: "image", data: "data:image/png;base64," + "AAAA".repeat(90000), alt: "" }],
+    Array.from({ length: 140 }, () => ({ kind: "text", text: "а".repeat(4000) })),
+  ]) assert.throws(() => validateCalculator({ ...definition, layout: invalid }), /layout/u);
+});

@@ -1,7 +1,10 @@
+import { arrangeCalculator } from "./calculator-layout.js";
+import type { LayoutItem } from "./calculator-layout.js";
+import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
 import { calculatorLock } from "./calculator-lock.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
-import { calculatorResultLines, displayCaption, parseDecimal, resultClipboardText } from "./calculator-display.js";
-import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, withCalculatorValues } from "./calculator.js";
+import { calculatorResultEntries, displayCaption, parseDecimal, resultClipboardText } from "./calculator-display.js";
+import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, withCalculatorValues } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 import { listCalculators, readCalculator, saveCalculators, updateCalculatorValues } from "./storage.js";
 import type { SavedCalculator } from "./storage.js";
@@ -113,6 +116,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const inputsSection = document.createElement("div");
     inputsSection.className = "calculator-inputs";
     const dirty = new Map<string, number>();
+    const fieldElements = new Map<string, HTMLElement>();
     const fields = inputs.map(parameter => {
       const label = document.createElement("label");
       const caption = displayCaption(parameter.label, parameter.abbreviation);
@@ -188,39 +192,72 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           lock.button.disabled = false;
         });
         row.append(label, lock.button);
-        inputsSection.append(row);
-      } else inputsSection.append(label);
+        fieldElements.set(parameter.id, row);
+      } else fieldElements.set(parameter.id, label);
       return [parameter.id, read] as const;
     });
-    if (fields.length) form.append(inputsSection);
-    const output = document.createElement("section");
-    output.className = "calculator-results";
+    const resultElements = new Map<string, HTMLElement>();
+    const error = document.createElement("p");
+    error.setAttribute("role", "status");
+    error.hidden = true;
+    const items = arrangeCalculator(definition);
+    const ordered = definition.layout !== undefined;
+    if (!ordered) {
+      inputsSection.append(...fieldElements.values());
+      if (fields.length) form.append(inputsSection);
+    }
+    const groupedResults = document.createElement("section");
+    groupedResults.className = "calculator-results";
     const heading = document.createElement("h4");
     heading.textContent = "Резултати";
     const results = document.createElement("div");
     results.setAttribute("role", "status");
+    groupedResults.append(heading, results);
+    for (const item of items) {
+      if (item.kind === "input" || item.kind === "result") {
+        if (item.kind === "input") {
+          if (ordered) form.append(fieldElements.get(item.ref)!);
+        } else {
+          const result = document.createElement("p");
+          resultElements.set(item.ref, result);
+          if (ordered) {
+            result.className = "calculator-inline-result";
+            result.setAttribute("aria-live", "polite");
+            form.append(result);
+          } else results.append(result);
+        }
+      } else if (!("ref" in item)) form.append(layoutContent(item));
+    }
+    if (!ordered) {
+      if (!resultElements.size) results.textContent = "Няма показвани резултати.";
+      form.append(groupedResults);
+    } else {
+      form.classList.add("calculator-arranged");
+    }
+    form.append(error);
+
     function evaluate(): boolean {
-      results.replaceChildren();
       try {
         const updated = withCalculatorValues(definition, new Map(fields.map(([id, read]) => [id, read()])));
-        const lines = calculatorResultLines(updated);
-        for (const line of lines) {
-          const row = document.createElement("p");
-          row.textContent = line;
-          results.append(row);
+        const entries = calculatorResultEntries(updated);
+        const lines: string[] = [];
+        for (const [id, element] of resultElements) {
+          const line = entries.get(id) ?? "";
+          if (element.textContent !== line) element.textContent = line;
+          if (line) lines.push(line);
         }
-        if (!lines.length) results.textContent = "Няма показвани резултати.";
+        error.hidden = true;
         onResults?.(resultClipboardText(definition.name, lines));
         return true;
-      } catch (error) {
+      } catch (cause) {
+        for (const element of resultElements.values()) element.textContent = "—";
         onResults?.("");
-        results.textContent = (error as Error).message;
+        error.textContent = (cause as Error).message;
+        error.hidden = false;
         return false;
       }
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
-    output.append(heading, results);
-    form.append(output);
     evaluate();
     return form;
   }
@@ -335,12 +372,35 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     record: SavedCalculator | undefined, back: () => void,
     destination: Destination = { parentId: navigation.folder() },
   ): void {
-    const editor = formulaEditor(record?.definition, report);
+    // Formula editing can change the set of fields; reconcile order after building the formulas.
+    const original = record?.definition;
+    const draft = original && { ...original };
+    if (draft) delete draft.layout;
+    const editor = formulaEditor(draft, report);
+    let order = original?.layout;
+    let arrangement: ReturnType<typeof editCalculatorLayout> | undefined;
+    function build(): Calculator {
+      const definition = editor.build();
+      const previous = arrangement?.items ?? order;
+      return previous ? validateCalculator({ ...definition, layout: arrangeCalculator(definition, previous) }) : definition;
+    }
     function showEditor(): void {
       reset();
       dialog.classList.add("is-building");
-      content.append(editor.element);
+      content.append(arrangement?.element ?? editor.element);
       action("Назад", back);
+      action(arrangement ? "Формули" : "Подредба", () => {
+        try {
+          if (arrangement) {
+            order = arrangement.items;
+            arrangement = undefined;
+          } else {
+            arrangement = editCalculatorLayout(editor.build(), order, report);
+          }
+          showEditor();
+          content.querySelector<HTMLElement>("h3, input")?.scrollIntoView({ block: "nearest" });
+        } catch (error) { report(error); }
+      });
       const advanced = document.createElement("details");
       advanced.className = "calculator-more";
       const summary = document.createElement("summary");
@@ -350,7 +410,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       const items = document.createElement("div");
       const json = action("Разширено редактиране (JSON)", () => {
         try {
-          const candidate = editor.build();
+          const candidate = build();
           edit(candidate, record?.id, showEditor, undefined, destination);
         } catch (error) {
           report(error);
@@ -361,7 +421,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       actions.append(advanced);
       const save = action("Запази", async () => {
         let saved: string[] | undefined;
-        await run(async () => { saved = await saveCalculators(database, [editor.build()], record?.id, destination); });
+        await run(async () => { saved = await saveCalculators(database, [build()], record?.id, destination); });
         if (!saved) return;
         void navigation.refresh().catch(() => {});
         await open(saved[0]);

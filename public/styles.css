@@ -420,3 +420,39 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .is-using .calculator-results p { font-size: clamp(1.25rem, 5vw, 1.65rem); font-weight: 700; line-height: 1.35; }
 .formula-operand:has(.calculator-lock) { grid-template-columns: minmax(0, 1fr) minmax(3.75rem, 24%) 44px 30px; gap: .15rem; }
 .formula-operand .formula-remove { width: 30px; }
+
+.calculator-arranged { grid-template-columns: minmax(0, 1fr); }
+.calculator-arranged label {
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 32%);
+  align-items: center;
+}
+.calculator-arranged input { text-align: right; }
+.calculator-arranged .calculator-layout-section { margin: .85rem 0 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.calculator-arranged .calculator-layout-subtitle { margin: .3rem 0 0; font-size: 1rem; overflow-wrap: anywhere; }
+.calculator-layout-text { white-space: pre-wrap; }
+.calculator-layout-divider { width: 100%; margin: .5rem 0; border: 0; border-top: 1px solid var(--line); }
+.calculator-layout-image { display: block; max-width: 100%; height: auto; border-radius: .25rem; }
+.calculator-arranged .calculator-inline-result {
+  margin: 0;
+  padding: .5rem .65rem;
+  background: color-mix(in srgb, var(--lime) 15%, transparent);
+  border-radius: .4rem;
+  font-size: clamp(1.25rem, 5vw, 1.65rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.calculator-layout-editor ol { list-style: none; padding: 0; }
+.calculator-layout-editor li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .4rem;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.calculator-layout-editor li > :is(input, textarea, img) { grid-column: 1 / -1; grid-row: auto; }
+.calculator-layout-editor li > .calculator-layout-controls { grid-column: 2; grid-row: 1; }
+.calculator-layout-controls { display: flex; flex-wrap: wrap; gap: .25rem; }
+.calculator-layout-editor li .button { min-width: 44px; min-height: 44px; padding: .25rem; }
+.calculator-layout-editor img { max-height: 10rem; object-fit: contain; }
