@@ -1,12 +1,11 @@
+import { imageIdPattern, isImageData } from "./calculator-images.js";
 import type { Calculator, CalculatorResult } from "./calculator.js";
 
 export type LayoutItem =
   | { kind: "input" | "result"; ref: string }
   | { kind: "section" | "subtitle" | "text"; text: string }
   | { kind: "divider" }
-  | { kind: "image"; data: string; alt: string };
-
-export const layoutImageLimit = 256 * 1024;
+  | ({ kind: "image"; alt: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }));
 const layoutLimit = 512 * 1024;
 
 export function calculatorOutputs(calculator: Calculator): CalculatorResult[] {
@@ -48,18 +47,6 @@ function itemKey(item: LayoutItem): string {
   return "ref" in item ? `${item.kind}:${item.ref}` : "";
 }
 
-export function isLayoutImage(data: string): boolean {
-  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/u.exec(data);
-  if (!match) return false;
-  const [, type, payload] = match;
-  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
-  if (payload.length < 16 || payload.length % 4 !== 0 || payload.length / 4 * 3 - padding > layoutImageLimit) return false;
-  const signature = atob(payload.slice(0, 16));
-  if (type === "jpeg") return signature.startsWith("\xFF\xD8\xFF");
-  if (type === "png") return signature.startsWith("\x89PNG\r\n\x1A\n");
-  return signature.startsWith("RIFF") && signature.slice(8, 12) === "WEBP";
-}
-
 export function validateLayout(value: unknown, calculator: Calculator, fail: (message: string) => never): void {
   if (!Array.isArray(value)) fail("очаква се списък");
   const references = new Set([
@@ -87,12 +74,14 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
         break;
       case "image":
         if (Object.keys(item).length !== 3 || typeof item.alt !== "string" || item.alt.length > 200 ||
-          typeof item.data !== "string" || !isLayoutImage(item.data)) fail("невалидно изображение или размер над 256 KiB");
+          !((typeof item.data === "string" && isImageData(item.data)) ||
+            (typeof item.assetId === "string" && imageIdPattern.test(item.assetId)))) fail("невалидно изображение");
         break;
       default:
         fail("непознат вид елемент");
     }
-    bytes += encoder.encode(JSON.stringify(item)).length + 1;
+    bytes += encoder.encode(JSON.stringify(item.kind === "image" && item.data
+      ? { kind: item.kind, alt: item.alt } : item)).length + 1;
     if (bytes > layoutLimit) fail("подредбата надхвърля 512 KiB");
   }
 }

@@ -1,3 +1,4 @@
+import { calculatorImageStore } from "./calculator-images.js";
 import { LibraryError, markLibraryChanged } from "./storage.js";
 import type { DocumentLink, Entry, SavedCalculator } from "./storage.js";
 import type { Note } from "./note-format.js";
@@ -6,6 +7,7 @@ export type LibrarySnapshot = {
   entries: Entry[];
   pdfs: Map<string, Blob>;
   calculators: SavedCalculator[];
+  calculatorImages?: Map<string, Blob>;
   notes: Map<string, Note>;
   links: DocumentLink[];
 };
@@ -13,7 +15,7 @@ export type BackupState = {
   revision: string | null;
   latest?: { date: string; revision: string | null };
 };
-const dataStores = ["entries", "pdfs", "calculators", "notes", "documentLinks"] as const;
+const dataStores = ["entries", "pdfs", "calculators", "notes", "documentLinks", calculatorImageStore] as const;
 
 export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnapshot & { revision: string | null }> {
   return new Promise((resolve, reject) => {
@@ -23,6 +25,9 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
     const pdfBlobs = pdfs.getAll();
     const pdfKeys = pdfs.getAllKeys();
     const calculators = tx.objectStore("calculators").getAll();
+    const images = tx.objectStore(calculatorImageStore);
+    const imageKeys = images.getAllKeys();
+    const imageValues = images.getAll();
     const notes = tx.objectStore("notes");
     const noteValues = notes.getAll();
     const noteKeys = notes.getAllKeys();
@@ -33,6 +38,7 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
       entries: entries.result,
       pdfs: new Map(pdfKeys.result.map((key, index) => [String(key), pdfBlobs.result[index]])),
       calculators: calculators.result,
+      calculatorImages: new Map(imageKeys.result.map((key, index) => [String(key), imageValues.result[index]])),
       notes: new Map(noteKeys.result.map((key, index) => [String(key), noteValues.result[index]])),
       links: links.result,
       revision: revision.result ?? null,
@@ -99,6 +105,7 @@ export function replaceLibrary(
         for (const entry of snapshot.entries) tx.objectStore("entries").add(entry);
         for (const [id, file] of snapshot.pdfs) tx.objectStore("pdfs").add(file, id);
         for (const record of snapshot.calculators) tx.objectStore("calculators").add(record);
+        for (const [key, file] of snapshot.calculatorImages ?? []) tx.objectStore(calculatorImageStore).add(file, key);
         for (const [id, note] of snapshot.notes) tx.objectStore("notes").add(note, id);
         for (const link of snapshot.links) tx.objectStore("documentLinks").add(link);
         markLibraryChanged(tx);

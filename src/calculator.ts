@@ -1,3 +1,4 @@
+import { imageReferences } from "./calculator-images.js";
 import { validateLayout } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 
@@ -31,7 +32,6 @@ const comparisons = new Map<string, (a: number, b: number) => boolean>([
 ]);
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
 const MAX_BATCH = 32;
-const MAX_BYTES = 1024 * 1024;
 
 export class CalculatorError extends Error {}
 
@@ -241,18 +241,21 @@ export function calculate(calculator: Calculator, inputs: ReadonlyMap<string, nu
 }
 
 export function decodeCalculators(source: string): Calculator[] {
-  if (new TextEncoder().encode(source).length > MAX_BYTES) invalid("JSON", "размерът надхвърля 1 MiB");
   let value: unknown;
   try { value = JSON.parse(source.replace(/^\uFEFF/u, "")); }
   catch { invalid("JSON", "невалиден JSON файл"); }
   const envelope = object(value, "JSON", ["format", "version", "calculators"]);
   if (envelope.format !== "shopdraw-calculators" || envelope.version !== 1) invalid("JSON", "неподдържан формат или версия");
-  return array(envelope.calculators, "calculators", 1, MAX_BATCH).map(validateCalculator);
+  return array(envelope.calculators, "calculators", 1, MAX_BATCH).map(value => {
+    const calculator = validateCalculator(value);
+    if (imageReferences(calculator).size) invalid("JSON", "липсват вградени изображения");
+    return calculator;
+  });
 }
 
 export async function readCalculatorFiles(files: File[]): Promise<Calculator[]> {
-  if (!files.length || files.length > MAX_BATCH || files.reduce((total, file) => total + file.size, 0) > MAX_BYTES) {
-    invalid("JSON", "изберете до 32 файла с общ размер до 1 MiB");
+  if (!files.length || files.length > MAX_BATCH) {
+    invalid("JSON", "изберете до 32 файла");
   }
   const calculators: Calculator[] = [];
   for (const file of files) {
@@ -268,11 +271,13 @@ export async function readCalculatorFiles(files: File[]): Promise<Calculator[]> 
 }
 
 export function encodeCalculators(calculators: Calculator[]): string {
+  array(calculators, "calculators", 1, MAX_BATCH);
   const envelope = { format: "shopdraw-calculators", version: 1, calculators };
-  let source = JSON.stringify(envelope, null, 2) + "\n";
-  if (new TextEncoder().encode(source).length > MAX_BYTES) source = JSON.stringify(envelope) + "\n";
-  decodeCalculators(source);
-  return source;
+  for (const calculator of calculators) {
+    validateCalculator(calculator);
+    if (imageReferences(calculator).size) invalid("JSON", "липсват вградени изображения");
+  }
+  return JSON.stringify(envelope, null, 2) + "\n";
 }
 
 export function withCalculatorValues(calculator: Calculator, values: ReadonlyMap<string, number>): Calculator {

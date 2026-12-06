@@ -161,10 +161,75 @@ test("v6 upgrade preserves library data and initializes backup tracking independ
   fixture.version = 6;
   fixture.stores.delete("backupState");
   const migrated = await openLibrary();
-  assert.equal(fixture.version, 7);
+  assert.equal(fixture.version, 8);
   const current = await readLibrarySnapshot(migrated);
   assert.deepEqual(current.entries, previous.entries);
   assert.deepEqual(current.notes, previous.notes);
   assert.equal(current.revision, null);
   assert.equal((await readBackupState(migrated)).latest, undefined);
+});
+
+test("many binary calculator images survive JSON, ZIP, migration and removal", async () => {
+  const { calculatorImageKey, inlineCalculatorImages } = await import("../dist/calculator-images.js");
+  const { decodeCalculators, encodeCalculators } = await import("../dist/calculator.js");
+  const { deleteEntry, readCalculator, readCalculatorImages } = await import("../dist/storage.js");
+  const { db, fixture } = await setup();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=", "base64");
+  const manual = new Map(Array.from({ length: 5 }, () => [crypto.randomUUID(),
+    new Blob([png, randomBytes(230_000)], { type: "image/png" })]));
+  const definition = {
+    name: "Технически лист", parameters: [], constants: [], tables: [],
+    formulas: [{ id: "number", expression: 15 }], results: [{ id: "answer", ref: "number", label: "Резултат" }],
+    layout: Array.from(manual.keys(), assetId => ({ kind: "image", assetId, alt: "Чертеж" })),
+  };
+  const [id] = await saveCalculators(db, [definition], undefined, {}, manual);
+  const record = await readCalculator(db, id);
+  const storedImages = await readCalculatorImages(db, record);
+  assert.ok(JSON.stringify(record.definition).length < 2_000);
+  const json = encodeCalculators([await inlineCalculatorImages(record.definition, storedImages)]);
+  assert.ok(json.length > 1024 * 1024);
+  const [imported] = decodeCalculators(json);
+  const [copy] = await saveCalculators(db, [imported]);
+  const importedImages = await readCalculatorImages(db, await readCalculator(db, copy));
+  const hashes = async images => Promise.all(Array.from(images.values(), async blob => sha(Buffer.from(await blob.arrayBuffer()))));
+  assert.deepEqual(await hashes(importedImages), await hashes(manual));
+  const original = await readLibrarySnapshot(db);
+  const archive = await exportBackup(original, date);
+  const inspection = await inspectBackup(archive);
+  assert.equal(inspection.manifest.version, 2);
+  assert.equal(inspection.manifest.images.length, 10);
+  const corrupted = stored(inspection.manifest, await Promise.all([...original.calculatorImages].map(async ([key, blob], index) => {
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    if (index === 0) bytes[bytes.length - 1] ^= 1;
+    return { name: `image/${key.replace(":", "/")}.bin`, data: bytes };
+  })));
+  await assert.rejects(unpackBackup(corrupted, await inspectBackup(corrupted)), /SHA-256/u);
+  await replaceLibrary(db, await unpackBackup(archive, inspection), original.revision);
+  assert.deepEqual(await hashes((await readLibrarySnapshot(db)).calculatorImages), await hashes(original.calculatorImages));
+  const backupV1 = await exportBackup({
+    ...none,
+    entries: [{ id, parentId: null, kind: "calculator", name: imported.name }],
+    calculators: [{ id, definition: imported }],
+  }, date);
+  const oldInspection = await inspectBackup(backupV1);
+  assert.equal(oldInspection.manifest.version, 1);
+  assert.deepEqual(await hashes((await unpackBackup(backupV1, oldInspection)).calculatorImages), await hashes(manual));
+  const beforeFailedSave = await readLibrarySnapshot(db);
+  fixture.failWrite = { store: "calculatorImages", error: new DOMException("Full", "QuotaExceededError") };
+  await assert.rejects(saveCalculators(db, [definition], undefined, {}, manual), { name: "QuotaExceededError" });
+  fixture.failWrite = undefined;
+  assert.deepEqual(await readLibrarySnapshot(db), beforeFailedSave);
+  await deleteEntry(db, id);
+  assert.equal((await readLibrarySnapshot(db)).calculatorImages.size, 5);
+
+  // Exercise an actual v7 schema with an inline image already on disk.
+  db.close();
+  fixture.version = 7;
+  fixture.stores.delete("calculatorImages");
+  fixture.stores.get("calculators").set(copy, { id: copy, definition: { ...imported, name: fixture.stores.get("entries").get(copy).name } });
+  const upgraded = await openLibrary();
+  const migrated = await readCalculator(upgraded, copy);
+  assert.ok(migrated.definition.layout.every(item => item.assetId && !item.data));
+  assert.deepEqual(await hashes(await readCalculatorImages(upgraded, migrated)), await hashes(manual));
+  assert.ok(fixture.stores.get("calculatorImages").has(calculatorImageKey(copy, migrated.definition.layout[0].assetId)));
 });

@@ -22,27 +22,28 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await page.goto(url);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     assert.equal(await page.evaluate(async () => (await (await fetch('./version.json')).json()).version),oldVersion);
-    const before = await page.evaluate(async () => {
+    const legacyImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=";
+    const before = await page.evaluate(async image => {
       const s=await import('./storage.js');
       const db=await s.openLibrary();
       await s.createFolder(db,null,'Upgrade folder');
       const [folder]=await s.listEntries(db);
       await s.importPDFs(db,folder.id,[new File(['%PDF-1.7\nUpgrade PDF'],'Upgrade.pdf',{type:'application/pdf'})]);
       const pdf=(await s.listEntries(db)).find(e=>e.kind==='pdf');
-      const [calc]=await s.saveCalculators(db,[{name:'Upgrade calculator',parameters:[{id:'W',label:'Width',default:10}],constants:[],tables:[],formulas:[],results:[{id:'output',ref:'W',label:'Output'}]}],undefined,{pdfId:pdf.id});
+      const [calc]=await s.saveCalculators(db,[{name:'Upgrade calculator',parameters:[{id:'W',label:'Width',default:10}],constants:[],tables:[],formulas:[],results:[{id:'output',ref:'W',label:'Output'}],layout:[{kind:'image',alt:'Схема',data:image}]}],undefined,{pdfId:pdf.id});
       await s.updateCalculatorValues(db,calc,new Map([['W',17.5]]));
       const note=await s.createNote(db,folder.id);
       await s.saveNote(db,note,{version:1,children:[{tag:'p',children:['Upgrade note']}]});
       db.close();
       return {pdf:pdf.id,calc,note,folder:folder.id};
-    });
+    }, legacyImage);
     directory = release;
     const other = await context.newPage();
     await other.goto(url);
     await other.waitForFunction(() => !!navigator.serviceWorker.controller);
     let next;
-    if (oldVersion === '1.0.3') {
-      await page.getByText('Версия 1.0.3', {exact:true}).click();
+    if (['1.0.3', '1.0.4', '1.0.5'].includes(oldVersion)) {
+      await page.getByText(`Версия ${oldVersion}`, {exact:true}).click();
       await page.getByRole('button', {name:'Провери за обновяване'}).click();
       await page.getByText('Налична е нова версия.', {exact:true}).waitFor();
       await page.getByRole('button', {name:'Обнови',exact:true}).click();
@@ -68,15 +69,18 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       const s=await import('./storage.js');
       const db=await s.openLibrary();
       const entry=await s.listEntries(db);
+      const record=await s.readCalculator(db,ids.calc);
+      const image=[...(await s.readCalculatorImages(db,record)).values()][0];
       return {
         version:db.version, ids:entry.map(e=>e.id), pdf:await (await s.readPDF(db,ids.pdf)).text(),
         note:(await s.readNote(db,ids.note)).children[0].children[0],
-        calc:(await s.readCalculator(db,ids.calc)).definition.parameters[0].default,
+        calc:record.definition.parameters[0].default,
+        image:btoa(String.fromCharCode(...new Uint8Array(await image.arrayBuffer()))),
         links:[...(await s.documentLinks(db,ids.pdf)).linked],
       };
     },before);
     assert.deepEqual(new Set(after.ids),new Set(Object.values(before)));
-    assert.deepEqual({...after,ids:[]},{version:7,ids:[],pdf:'%PDF-1.7\nUpgrade PDF',note:'Upgrade note',calc:17.5,links:[before.calc]});
+    assert.deepEqual({...after,ids:[]},{version:8,ids:[],pdf:'%PDF-1.7\nUpgrade PDF',note:'Upgrade note',calc:17.5,image:legacyImage.split(",")[1],links:[before.calc]});
     await context.setOffline(true);
     assert.equal((await next.reload()).fromServiceWorker(),true);
     await next.getByRole('button',{name:'Upgrade folder'}).waitFor();

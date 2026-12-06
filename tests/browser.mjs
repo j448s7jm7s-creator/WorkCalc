@@ -55,10 +55,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 1.0.5", { exact: true }).click();
+    await page.getByText("Версия 1.0.6", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 1.0.5", { exact: true }).click();
+    await page.getByText("Версия 1.0.6", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -81,7 +81,7 @@ test("статичен PWA проект, локално хранилище и р
       database.close();
       return names;
     });
-    assert.deepEqual(stores, ["backupState", "calculators", "documentLinks", "entries", "notes", "pdfs", "thumbnails"]);
+    assert.deepEqual(stores, ["backupState", "calculatorImages", "calculators", "documentLinks", "entries", "notes", "pdfs", "thumbnails"]);
 
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await context.setOffline(true);
@@ -444,14 +444,37 @@ test("статичен PWA проект, локално хранилище и р
       name: "scheme.png", mimeType: "image/png", buffer: picture,
     });
     await layout.getByRole("textbox", { name: "Описание на изображението" }).fill("Техническа схема");
+    const largeImage = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 512;
+      const ctx = canvas.getContext("2d");
+      const pixels = ctx.createImageData(512, 512);
+      for (let offset = 0; offset < pixels.data.length; offset += 4) {
+        pixels.data[offset] = Math.random() * 256;
+        pixels.data[offset + 1] = Math.random() * 256;
+        pixels.data[offset + 2] = Math.random() * 256;
+        pixels.data[offset + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+    const largePicture = Buffer.from(largeImage, "base64");
+    assert.ok(largePicture.length > 512 * 1024);
+    for (let index = 1; index <= 2; index++) {
+      await addLayout("Изображение");
+      await calculatorDialog.locator('.calculator-layout-editor input[type=file]').setInputFiles({
+        name: `detail-${index}.png`, mimeType: "image/png", buffer: largePicture,
+      });
+      await layout.getByRole("textbox", { name: "Описание на изображението" }).nth(index).fill(`Детайл ${index}`);
+    }
     const move = async (item, direction, times = 1) => {
       for (let index = 0; index < times; index++) await item.getByRole("button", { name: direction }).click();
     };
     await move(layout.locator('[data-kind="section"]'), "Нагоре", 6);
     await move(layout.locator('[data-kind="subtitle"]'), "Нагоре", 2);
     await move(layout.locator('[data-kind="text"]'), "Нагоре", 2);
-    await move(layout.locator('[data-kind="image"]'), "Нагоре", 2);
-    const order = ["section", "input", "input", "result", "divider", "subtitle", "text", "image", "input", "result"];
+    await move(layout.locator('[data-kind="image"]').first(), "Нагоре", 2);
+    const order = ["section", "input", "input", "result", "divider", "subtitle", "text", "image", "input", "result", "image", "image"];
     assert.deepEqual(await layout.getByRole("listitem").evaluateAll(items => items.map(item => item.dataset.kind)), order);
     assert.equal(await calculatorDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
     await calculatorDialog.getByRole("button", { name: "Формули", exact: true }).click();
@@ -461,7 +484,7 @@ test("статичен PWA проект, локално хранилище и р
     const arranged = calculatorDialog.locator(".calculator-arranged");
     await arranged.getByText("Вертикален размер: 140,5", { exact: true }).waitFor();
     assert.deepEqual(await arranged.locator(":scope > :not([hidden])").evaluateAll(items => items.map(item => item.tagName)),
-      ["H3", "H4", "DIV", "DIV", "P", "HR", "H5", "P", "IMG", "DIV", "P"]);
+      ["H3", "H4", "DIV", "DIV", "P", "HR", "H5", "P", "BUTTON", "DIV", "P", "BUTTON", "BUTTON"]);
     const shared = arranged.getByLabel("Общ отстъп", { exact: true });
     assert.equal(await shared.count(), 1);
     await shared.fill("101");
@@ -478,6 +501,19 @@ test("статичен PWA проект, локално хранилище и р
     const schemeImage = arranged.getByRole("img", { name: "Техническа схема" });
     await schemeImage.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => document.querySelector(".calculator-arranged img")?.naturalWidth > 0);
+    const enlargedName = "Детайл 1";
+    await arranged.getByRole("button", { name: `Увеличи изображението · ${enlargedName}`, exact: true }).click();
+    const enlarged = page.getByRole("dialog", { name: enlargedName, exact: true });
+    await enlarged.getByRole("button", { name: "Действителен размер" }).click();
+    assert.equal(await enlarged.getByRole("img").evaluate(image => image.naturalWidth), 512);
+    await enlarged.getByRole("button", { name: "Затвори", exact: true }).click();
+    await more();
+    const exportedImageJSON = page.waitForEvent("download");
+    await calculatorDialog.getByRole("button", { name: "Експортирай JSON", exact: true }).click();
+    const imageJSON = JSON.parse(await readFile(await (await exportedImageJSON).path(), "utf8"));
+    const exportedImages = imageJSON.calculators[0].layout.filter(item => item.kind === "image");
+    assert.equal(exportedImages.length, 3);
+    assert.deepEqual(Buffer.from(exportedImages.find(item => item.alt === enlargedName).data.split(",")[1], "base64"), largePicture);
     assert.equal(await shared.inputValue(), "101");
     assert.equal(await shared.getAttribute("readonly"), "");
     assert.equal(await calculatorDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);

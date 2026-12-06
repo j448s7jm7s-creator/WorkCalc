@@ -13,15 +13,18 @@ export class IndexedDBFixture {
     const request = {};
     queueMicrotask(() => {
       request.result = {
-        createObjectStore: name => this.stores.set(name, new Map()),
+        createObjectStore: name => {
+          this.stores.set(name, new Map());
+          request.transaction?.addStore(name);
+        },
         transaction: (names, mode) => this.transaction(names, mode),
         close: () => { this.closed++; },
       };
       if (version > this.version) {
         const previous = this.version;
-        if (previous === 4) {
+        if (previous >= 4) {
           const before = new Map(this.stores);
-          const tx = this.transaction(["entries", "calculators"], "readwrite");
+          const tx = this.transaction([...this.stores.keys()], "readwrite");
           request.transaction = tx;
           tx.oncomplete = () => {
             this.version = version;
@@ -49,6 +52,7 @@ export class IndexedDBFixture {
     let aborted = false;
     let pending = 0;
     const tx = {
+      addStore(name) { snapshot.set(name, new Map()); },
       abort() {
         aborted = true;
         queueMicrotask(() => tx.onabort());

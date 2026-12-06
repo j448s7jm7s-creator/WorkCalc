@@ -1,3 +1,4 @@
+import { inlineCalculatorImages } from "./calculator-images.js";
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
@@ -7,7 +8,7 @@ import { attachDocumentLinks } from "./document-links-ui.js";
 import { calculatorResultEntries, displayCaption, parseDecimal, resultClipboardText } from "./calculator-display.js";
 import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, withCalculatorValues } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
-import { listCalculators, readCalculator, saveCalculators, updateCalculatorValues } from "./storage.js";
+import { listCalculators, readCalculator, readCalculatorImages, saveCalculators, updateCalculatorValues } from "./storage.js";
 import type { SavedCalculator } from "./storage.js";
 import { formulaEditor } from "./formula-ui.js";
 
@@ -56,8 +57,12 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     catch (error) { report(error); }
     finally { busy = false; content.inert = actions.inert = false; }
   }
-  function exportFile(definitions: Calculator[]): void {
+  async function exportFile(records: SavedCalculator[]): Promise<void> {
     try {
+      const definitions = [];
+      for (const record of records) definitions.push(
+        await inlineCalculatorImages(record.definition, await readCalculatorImages(database, record)),
+      );
       const url = URL.createObjectURL(new Blob([encodeCalculators(definitions)], { type: "application/json" }));
       const link = document.createElement("a");
       link.download = "WorkCalc-calculators.json";
@@ -82,13 +87,13 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const button = document.createElement("button");
         button.className = "button";
         button.textContent = record.definition.name;
-        button.onclick = () => show(record);
+        button.onclick = () => void run(async () => show(record, await readCalculatorImages(database, record)));
         list.append(button);
       }
       content.append(list);
       if (!records.length) content.textContent = "Все още няма записани калкулатори.";
       if (records.length > 1 && records.length <= 32) {
-        action("Експортирай всички", () => exportFile(records.map(record => record.definition)));
+        action("Експортирай всички", () => void exportFile(records));
       }
       status.textContent = message;
     });
@@ -98,6 +103,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
     onResults?: (text: string) => void,
     onLock?: (id: string, locked: boolean) => Promise<Calculator | undefined>,
+    images: ReadonlyMap<string, Blob> = new Map(),
   ): HTMLFormElement {
     const form = document.createElement("form");
     form.className = "calculator-test";
@@ -211,7 +217,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         result.setAttribute("aria-live", "polite");
         form.append(result);
       } else if (!("ref" in item)) {
-        form.append(layoutContent(item));
+        form.append(layoutContent(item, images, true));
       }
     }
     if (!resultElements.size && definition.layout === undefined) {
@@ -246,7 +252,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     evaluate();
     return form;
   }
-  function show(record: SavedCalculator, back = () => home()): void {
+  function show(record: SavedCalculator, images: ReadonlyMap<string, Blob>, back = () => home()): void {
     reset();
     dialog.classList.add("is-using");
     let pending = Promise.resolve();
@@ -284,11 +290,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       });
       pending = write.then(() => {});
       return write;
-    });
+    }, images);
     content.append(view);
     actions.prepend(action("Назад", () => void run(async () => { await pending; }).then(back)));
-    action("Редактирай структурата", () => void run(async () => { await pending; visual(record, () => show(record, back)); }));
-    action("Експортирай JSON", () => void run(async () => { await pending; exportFile([record.definition]); }));
+    action("Редактирай структурата", () => void run(async () => { await pending; visual(record, () => show(record, images, back), undefined, images); }));
+    action("Експортирай JSON", () => void run(async () => { await pending; exportFile([record]); }));
     const quick = action("Чертеж", () => {});
     const manage = action("Връзки", () => {});
     const menu = document.createElement("details");
@@ -356,7 +362,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function visual(
     record: SavedCalculator | undefined, back: () => void,
     destination: Destination = { parentId: navigation.folder() },
+    storedImages: ReadonlyMap<string, Blob> = new Map(),
   ): void {
+    const images = new Map(storedImages);
     // Formula editing can change the set of fields; reconcile order after building the formulas.
     const original = record?.definition;
     const draft = original && { ...original };
@@ -380,7 +388,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
             order = arrangement.items;
             arrangement = undefined;
           } else {
-            arrangement = editCalculatorLayout(editor.build(), order, report);
+            arrangement = editCalculatorLayout(editor.build(), order, report, images);
           }
           showEditor();
           content.querySelector<HTMLElement>("h3, input")?.scrollIntoView({ block: "nearest" });
@@ -393,20 +401,16 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       summary.textContent = "⋯";
       summary.setAttribute("aria-label", "Разширено редактиране");
       const items = document.createElement("div");
-      const json = action("Разширено редактиране (JSON)", () => {
-        try {
-          const candidate = build();
-          edit(candidate, record?.id, showEditor, undefined, destination);
-        } catch (error) {
-          report(error);
-        }
-      });
+      const json = action("Разширено редактиране (JSON)", () => void run(async () => {
+        const candidate = await inlineCalculatorImages(build(), images);
+        edit(candidate, record?.id, showEditor, undefined, destination);
+      }));
       items.append(json);
       advanced.append(summary, items);
       actions.append(advanced);
       const save = action("Запази", async () => {
         let saved: string[] | undefined;
-        await run(async () => { saved = await saveCalculators(database, [build()], record?.id, destination); });
+        await run(async () => { saved = await saveCalculators(database, [build()], record?.id, destination, images); });
         if (!saved) return;
         void navigation.refresh().catch(() => {});
         await open(saved[0]);
@@ -478,7 +482,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         action("Затвори", () => dialog.close());
         throw new CalculatorError("Калкулаторът не е намерен.");
       }
-      show(record, () => dialog.close());
+      show(record, await readCalculatorImages(database, record), () => dialog.close());
     });
   }
 

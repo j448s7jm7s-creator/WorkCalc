@@ -449,3 +449,25 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .calculator-layout-controls { display: flex; flex-wrap: wrap; gap: .25rem; }
 .calculator-layout-editor li .button { min-width: 44px; min-height: 44px; padding: .25rem; }
 .calculator-layout-editor img { max-height: 10rem; object-fit: contain; }
+
+.calculator-layout-image-button {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.calculator-image-dialog { width: min(96vw, 75rem); max-height: 92dvh; }
+.calculator-image-dialog > div {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding-bottom: .5rem;
+  background: var(--surface);
+}
+.calculator-image-dialog > img { display: block; max-width: 100%; height: auto; }
+.calculator-image-dialog.actual-image > img { max-width: none; }

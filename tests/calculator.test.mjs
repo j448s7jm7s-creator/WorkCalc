@@ -44,7 +44,7 @@ test("rejects malformed, incompatible and mathematically invalid definitions", a
   ]) assert.throws(() => decodeCalculators(source), error);
   await assert.rejects(readCalculatorFiles([file(example), file("invalid", "invalid.json")]), /invalid\.json/u);
   await assert.rejects(readCalculatorFiles([file(new Uint8Array([0xff]))]), /UTF-8/u);
-  await assert.rejects(readCalculatorFiles([file(" ".repeat(1_048_577))]), /1 MiB/u);
+  await assert.rejects(readCalculatorFiles([file(" ".repeat(1_048_577))]), /невалиден JSON/u);
 });
 
 test("confirmed batch persists locally, editing keeps ID and quota failure rolls back", async () => {

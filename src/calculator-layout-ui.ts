@@ -1,6 +1,7 @@
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
-import { arrangeCalculator, calculatorOutputs, isLayoutImage } from "./calculator-layout.js";
+import { rasterBlob } from "./calculator-images.js";
+import { arrangeCalculator, calculatorOutputs } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
@@ -9,15 +10,57 @@ const contentLabels = {
   section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", divider: "Разделител", image: "Изображение",
 } as const;
 
-export function layoutContent(item: Exclude<LayoutItem, { ref: string }>): HTMLElement {
+function showImage(source: Blob | string, alt: string): void {
+  const dialog = document.createElement("dialog");
+  dialog.className = "calculator-image-dialog";
+  dialog.setAttribute("aria-label", alt || "Изображение на калкулатора");
+  const controls = document.createElement("div");
+  const zoom = button("Действителен размер", () => {
+    const actual = dialog.classList.toggle("actual-image");
+    const label = actual ? "Побери на екрана" : "Действителен размер";
+    zoom.textContent = label;
+    zoom.setAttribute("aria-label", label);
+  });
+  const image = document.createElement("img");
+  image.alt = alt;
+  const url = typeof source === "string" ? source : URL.createObjectURL(source);
+  image.src = url;
+  controls.append(zoom, button("Затвори", () => dialog.close()));
+  dialog.append(controls, image);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => {
+    if (typeof source !== "string") URL.revokeObjectURL(url);
+    dialog.remove();
+  }, { once: true });
+  dialog.showModal();
+}
+
+export function layoutContent(
+  item: Exclude<LayoutItem, { ref: string }>, images: ReadonlyMap<string, Blob>, enlarge = false,
+): HTMLElement {
   if (item.kind === "image") {
+    const source = item.data ?? images.get(item.assetId!);
+    if (!source) {
+      const unavailable = document.createElement("p");
+      unavailable.textContent = "Изображението липсва.";
+      return unavailable;
+    }
     const image = document.createElement("img");
     image.className = "calculator-layout-image";
-    image.src = item.data;
     image.alt = item.alt;
-    image.loading = "lazy";
     image.decoding = "async";
-    return image;
+    const url = typeof source === "string" ? source : URL.createObjectURL(source);
+    if (typeof source !== "string") {
+      const release = () => URL.revokeObjectURL(url);
+      image.addEventListener("load", release, { once: true });
+      image.addEventListener("error", release, { once: true });
+    }
+    image.src = url;
+    if (!enlarge) return image;
+    const open = button(item.alt ? `Увеличи изображението · ${item.alt}` : "Увеличи изображението", () => showImage(source, item.alt), "");
+    open.className = "calculator-layout-image-button";
+    open.append(image);
+    return open;
   }
   const element = document.createElement(
     item.kind === "section" ? "h4" : item.kind === "subtitle" ? "h5" : item.kind === "divider" ? "hr" : "p",
@@ -25,45 +68,6 @@ export function layoutContent(item: Exclude<LayoutItem, { ref: string }>): HTMLE
   element.className = `calculator-layout-${item.kind}`;
   if ("text" in item) element.textContent = item.text;
   return element;
-}
-
-function readImage(file: File): Promise<string> {
-  const localAddress = URL.createObjectURL(file);
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      try {
-        const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        const context = canvas.getContext("2d")!;
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        for (const [type, quality] of [["image/png", 1], ["image/webp", .85], ["image/jpeg", .82]] as const) {
-          if (type === "image/jpeg") {
-            context.globalCompositeOperation = "destination-over";
-            context.fillStyle = "#fff";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-          }
-          const data = canvas.toDataURL(type, quality);
-          if (isLayoutImage(data)) {
-            resolve(data);
-            return;
-          }
-        }
-        reject(new CalculatorError("Изображението е твърде голямо. Изберете по-малък файл."));
-      } catch (error) {
-        reject(error);
-      } finally {
-        URL.revokeObjectURL(localAddress);
-      }
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(localAddress);
-      reject(new CalculatorError("Изображението не може да бъде отворено."));
-    };
-    image.src = localAddress;
-  });
 }
 
 function button(label: string, handler: () => void, symbol = label): HTMLButtonElement {
@@ -77,7 +81,7 @@ function button(label: string, handler: () => void, symbol = label): HTMLButtonE
 }
 
 export function editCalculatorLayout(
-  definition: Calculator, previous: LayoutItem[] | undefined, report: (error: unknown) => void,
+  definition: Calculator, previous: LayoutItem[] | undefined, report: (error: unknown) => void, images: Map<string, Blob>,
 ) {
   const items = (previous === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition, previous)).map(item => ({ ...item }));
   const fields = new Map([
@@ -126,7 +130,7 @@ export function editCalculatorLayout(
           else item.text = field.value;
         };
         field.dataset.control = "primary";
-        if (image) row.append(layoutContent(item));
+        if (image) row.append(layoutContent(item, images));
         row.append(field);
       }
       const controls = document.createElement("div");
@@ -168,22 +172,14 @@ export function editCalculatorLayout(
     const file = picker.files?.[0];
     picker.value = "";
     if (!file) return;
-    if (file.size > 12 * 1024 * 1024 || !/\.(?:jpe?g|png|webp)$/iu.test(file.name)) {
-      report(new CalculatorError("Изберете PNG, JPEG или WebP файл до 12 MiB."));
-      return;
-    }
     reading = true;
     try {
-      // The decoded image is redrawn to strip metadata and store only raster pixels.
-      const bytes = await file.slice(0, 12).arrayBuffer();
-      const signature = Array.from(new Uint8Array(bytes), byte => String.fromCharCode(byte)).join("");
-      if (!signature.startsWith("\xFF\xD8\xFF") && !signature.startsWith("\x89PNG\r\n\x1A\n") &&
-        !(signature.startsWith("RIFF") && signature.slice(8, 12) === "WEBP")) {
-        throw new CalculatorError("Файлът не е PNG, JPEG или WebP изображение.");
-      }
-      const data = await readImage(file);
+      const blob = await rasterBlob(file);
+      if (!blob) throw new CalculatorError("Изберете PNG, JPEG или WebP изображение.");
       if (!root.isConnected) return;
-      items.push({ kind: "image", data, alt: "" });
+      const assetId = crypto.randomUUID();
+      images.set(assetId, blob);
+      items.push({ kind: "image", assetId, alt: "" });
       add.open = false;
       render(items.length - 1);
     } catch (error) { report(error); }

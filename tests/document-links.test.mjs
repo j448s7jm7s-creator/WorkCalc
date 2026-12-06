@@ -32,7 +32,7 @@ test("v4 migration registers calculators with original IDs, formulas and values,
   fixture.failWrite = undefined;
 
   let db = await openLibrary();
-  assert.equal(fixture.version, 7);
+  assert.equal(fixture.version, 8);
   const entry = (await listEntries(db)).find(item => item.kind === "calculator");
   assert.deepEqual(entry, { id: "legacy", name: "Размери (2)", parentId: null, kind: "calculator" });
   assert.deepEqual((await readCalculator(db, "legacy")).definition, { ...old, name: entry.name });

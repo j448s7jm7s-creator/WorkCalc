@@ -1,3 +1,4 @@
+import { calculatorImageKey, calculatorImageStore, detachCalculatorImages, imageReferences, rasterBlob } from "./calculator-images.js";
 import { emptyNote, noteText, validateNote } from "./note-format.js";
 import type { Note } from "./note-format.js";
 import { CalculatorError, validateCalculator, withCalculatorValues } from "./calculator.js";
@@ -60,7 +61,7 @@ function requireAvailable(entries: Entry[], parentId: string | null, name: strin
 
 export function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("shopdraw", 7);
+    const request = indexedDB.open("shopdraw", 8);
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) request.result.createObjectStore("entries", { keyPath: "id" });
       if (event.oldVersion < 2) request.result.createObjectStore("pdfs");
@@ -68,8 +69,11 @@ export function openLibrary(): Promise<IDBDatabase> {
       if (event.oldVersion < 4) request.result.createObjectStore("calculators", { keyPath: "id" });
       if (event.oldVersion < 5) request.result.createObjectStore("documentLinks", { keyPath: "id" });
       if (event.oldVersion < 6) request.result.createObjectStore("notes");
-      request.result.createObjectStore("backupState");
-      if (event.oldVersion === 4) migrateCalculators(request.transaction!);
+      if (event.oldVersion < 7) request.result.createObjectStore("backupState");
+      if (event.oldVersion < 8) request.result.createObjectStore(calculatorImageStore);
+      const tx = request.transaction!;
+      if (event.oldVersion === 4) migrateCalculators(tx);
+      else if (event.oldVersion >= 5) migrateCalculatorImages(tx);
     };
     let blocked = false;
     request.onblocked = () => {
@@ -226,7 +230,16 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
       const entry = pending.pop()!;
       metadata.delete(entry.id);
       if (entry.kind !== "folder") removed.add(entry.id);
-      if (entry.kind === "calculator") tx.objectStore("calculators").delete(entry.id);
+      if (entry.kind === "calculator") {
+        const calculators = tx.objectStore("calculators");
+        const previous = calculators.get(entry.id);
+        previous.onsuccess = () => {
+          if (previous.result) for (const assetId of imageReferences(previous.result.definition)) {
+            tx.objectStore(calculatorImageStore).delete(calculatorImageKey(entry.id, assetId));
+          }
+        };
+        calculators.delete(entry.id);
+      }
       if (entry.kind === "note") tx.objectStore("notes").delete(entry.id);
       if (entry.kind === "pdf") {
         pdfs.delete(entry.id);
@@ -243,7 +256,7 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
         }
       };
     }
-  }, undefined, ["calculators", "documentLinks", "notes"]);
+  }, undefined, ["calculators", "documentLinks", "notes", calculatorImageStore]);
 }
 
 function readBlob(database: IDBDatabase, store: "pdfs" | "thumbnails", id: string): Promise<Blob | undefined> {
@@ -363,6 +376,20 @@ function uniqueDocumentName(name: string, used: Set<string>): string {
   return candidate;
 }
 
+function migrateCalculatorImages(tx: IDBTransaction): void {
+  const calculators = tx.objectStore("calculators");
+  const images = tx.objectStore(calculatorImageStore);
+  const request = calculators.getAll();
+  request.onsuccess = () => {
+    for (const record of request.result as SavedCalculator[]) {
+      const definition = detachCalculatorImages(record.definition, (assetId, blob) => {
+        images.add(blob, calculatorImageKey(record.id, assetId));
+      });
+      if (definition !== record.definition) calculators.put({ ...record, definition });
+    }
+  };
+}
+
 function migrateCalculators(tx: IDBTransaction): void {
   const metadata = tx.objectStore("entries");
   const calculators = tx.objectStore("calculators");
@@ -376,6 +403,7 @@ function migrateCalculators(tx: IDBTransaction): void {
         metadata.add({ id: record.id, parentId: null, name, kind: "calculator" } satisfies Entry);
         if (name !== record.definition.name) calculators.put({ ...record, definition: { ...record.definition, name } });
       }
+      migrateCalculatorImages(tx);
     };
   };
 }
@@ -383,18 +411,41 @@ function migrateCalculators(tx: IDBTransaction): void {
 export async function saveCalculators(
   database: IDBDatabase, definitions: Calculator[], editedId?: string,
   destination: { parentId?: string | null; pdfId?: string } = {},
+  suppliedImages: ReadonlyMap<string, Blob> = new Map(),
 ): Promise<string[]> {
   if (!definitions.length || definitions.length > 32 || (editedId !== undefined && definitions.length !== 1)) {
     throw new CalculatorError("Невалиден брой калкулатори за запис.");
   }
   definitions.forEach(validateCalculator);
+  const images = new Map<string, Blob>();
+  for (const definition of definitions) for (const assetId of imageReferences(definition)) {
+    const blob = suppliedImages.get(assetId);
+    const image = blob && await rasterBlob(blob);
+    if (!image) throw new CalculatorError("Изображение на калкулатора липсва или е невалидно.");
+    images.set(assetId, image);
+  }
+  definitions = definitions.map(definition => detachCalculatorImages(definition, (id, blob) => images.set(id, blob)));
   return transaction(database, "readwrite", (entries, metadata, _pdfs, _thumbnails, tx) => {
     const calculators = tx.objectStore("calculators");
+    const imageStore = tx.objectStore(calculatorImageStore);
+    function saveImages(id: string, definition: Calculator): void {
+      const next = imageReferences(definition);
+      if (editedId !== undefined) {
+        const previous = calculators.get(id);
+        previous.onsuccess = () => {
+          if (previous.result) for (const assetId of imageReferences(previous.result.definition)) {
+            if (!next.has(assetId)) imageStore.delete(calculatorImageKey(id, assetId));
+          }
+        };
+      }
+      for (const assetId of next) imageStore.put(images.get(assetId)!, calculatorImageKey(id, assetId));
+    }
     if (editedId !== undefined) {
       const entry = requireKind(entries, editedId, "calculator");
       const name = definitions[0].name.trim();
       requireAvailable(entries, entry.parentId, name, entry.id);
       metadata.put({ ...entry, name });
+      saveImages(entry.id, definitions[0]);
       calculators.put({ id: entry.id, definition: { ...definitions[0], name } } satisfies SavedCalculator);
       return [entry.id];
     }
@@ -406,6 +457,7 @@ export async function saveCalculators(
       const id = crypto.randomUUID();
       const name = uniqueDocumentName(definition.name.trim(), used);
       metadata.add({ id, parentId, name, kind: "calculator" } satisfies Entry);
+      saveImages(id, definition);
       calculators.add({ id, definition: { ...definition, name } } satisfies SavedCalculator);
       if (pdf) {
         const link = documentLink(pdf.id, id);
@@ -413,7 +465,7 @@ export async function saveCalculators(
       }
       return id;
     });
-  }, undefined, destination.pdfId === undefined ? ["calculators"] : ["calculators", "documentLinks"]);
+  }, undefined, destination.pdfId === undefined ? ["calculators", calculatorImageStore] : ["calculators", "documentLinks", calculatorImageStore]);
 }
 
 export function readCalculator(database: IDBDatabase, id: string): Promise<SavedCalculator | undefined> {
@@ -421,6 +473,27 @@ export function readCalculator(database: IDBDatabase, id: string): Promise<Saved
     const request = database.transaction("calculators").objectStore("calculators").get(id);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
+  });
+}
+
+export function readCalculatorImages(database: IDBDatabase, record: SavedCalculator): Promise<Map<string, Blob>> {
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(calculatorImageStore);
+    const store = tx.objectStore(calculatorImageStore);
+    const images = new Map<string, Blob>();
+    for (const id of imageReferences(record.definition)) {
+      const request = store.get(calculatorImageKey(record.id, id));
+      request.onsuccess = () => {
+        if (!(request.result instanceof Blob)) {
+          reject(new CalculatorError("Липсва изображение на калкулатора."));
+          tx.abort();
+          return;
+        }
+        images.set(id, request.result);
+      };
+    }
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve(images);
   });
 }
 

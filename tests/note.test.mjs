@@ -51,7 +51,7 @@ test("v5 migration, persistence, duplicate, move, title and full text search coe
   fixture.version = 5;
   for (const table of ["pdfs", "thumbnails", "calculators", "documentLinks"]) fixture.stores.set(table, new Map());
   let db = await openLibrary();
-  assert.equal(fixture.version, 7);
+  assert.equal(fixture.version, 8);
   await createFolder(db, null, "Архив");
   const [folder] = await listEntries(db);
   await importPDFs(db, folder.id, [new File([makePDF(1)], "Чертеж.pdf")]);

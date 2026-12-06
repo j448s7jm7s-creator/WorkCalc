@@ -13,7 +13,7 @@ const file = (name, bytes = pdf) => new File([bytes], name, { type: "application
 
 test("migration, Bulgarian names, nesting, duplicates, permanent IDs, and reopen", async () => {
   let db = await openLibrary();
-  assert.equal(fixture.version, 7);
+  assert.equal(fixture.version, 8);
   await createFolder(db, null, "Чертежи");
   await createFolder(db, null, "Архив");
   await assert.rejects(createFolder(db, null, "чертежи"), /същото име/);
