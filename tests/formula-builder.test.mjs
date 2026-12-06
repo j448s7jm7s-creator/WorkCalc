@@ -128,3 +128,43 @@ test("reusing a direct imported result keeps a link to the inline row when it is
   rows[0].tokens.push("+", number(3));
   assert.deepEqual(calculate(applyFormulaRows(old, rows, false), new Map()), [21, 42]);
 });
+
+test("legacy formulas without outputs show numbered results and existing hidden flags still apply", async () => {
+  const { calculatorResultLines, resultClipboardText } = await import("../dist/calculator-display.js");
+  const calculator = {
+    name: "Два разкроя", parameters: [], constants: [], tables: [],
+    formulas: [
+      { id: "one", expression: { op: "sub", args: [564, 75] } },
+      { id: "two", expression: { op: "sub", args: [500, 24] } },
+    ],
+    results: [{ id: "first", ref: "one", label: "R1" }],
+  };
+  assert.deepEqual(calculatorResultLines(calculator), ["Резултат 1: 489", "Резултат 2: 476"]);
+  const rows = formulaRows(calculator);
+  const { ensureFormulaResult } = await import("../dist/formula-builder.js");
+  ensureFormulaResult(rows[1]).label = "Втори детайл";
+  const saved = applyFormulaRows(calculator, rows, false);
+  assert.deepEqual(calculatorResultLines(saved), ["Резултат 1: 489", "Втори детайл: 476"]);
+  saved.results[1].hidden = true;
+  assert.equal(resultClipboardText(saved.name, calculatorResultLines(saved)), "Два разкроя\nРезултат 1: 489");
+});
+
+test("number locks round-trip in exported calculators and backups and protect only their own field", async () => {
+  const { readLibrarySnapshot } = await import("../dist/backup-storage.js");
+  const { exportBackup, inspectBackup, unpackBackup } = await import("../dist/backup-format.js");
+  globalThis.indexedDB = new IndexedDBFixture();
+  const db = await openLibrary();
+  const [id] = await saveCalculators(db, [base]);
+  await updateCalculatorValues(db, id, new Map(), new Map([["ceiling", true], ["gap", true]]));
+  const stored = await updateCalculatorValues(db, id, new Map([["ceiling", 30], ["gap", 1], ["plate", 3]]));
+  assert.deepEqual(calculate(stored, new Map()), [18]);
+  assert.equal(stored.parameters[0].locked, true);
+  assert.equal(stored.constants[0].locked, true);
+  assert.deepEqual(decodeCalculators(encodeCalculators([stored])), [stored]);
+  const backup = await exportBackup(await readLibrarySnapshot(db), new Date().toISOString());
+  const restored = await unpackBackup(backup, await inspectBackup(backup));
+  assert.deepEqual(restored.calculators[0].definition, stored);
+  const unlocked = await updateCalculatorValues(db, id, new Map([["ceiling", 30]]), new Map([["ceiling", false]]));
+  assert.equal(unlocked.parameters[0].locked, undefined);
+  assert.deepEqual(calculate(unlocked, new Map()), [30]);
+});

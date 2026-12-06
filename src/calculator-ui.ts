@@ -1,6 +1,7 @@
+import { calculatorLock } from "./calculator-lock.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
-import { displayCaption, parseDecimal, resultClipboardText, visibleResultLines } from "./calculator-display.js";
-import { calculate, CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, withCalculatorValues } from "./calculator.js";
+import { calculatorResultLines, displayCaption, parseDecimal, resultClipboardText } from "./calculator-display.js";
+import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, withCalculatorValues } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 import { listCalculators, readCalculator, saveCalculators, updateCalculatorValues } from "./storage.js";
 import type { SavedCalculator } from "./storage.js";
@@ -92,6 +93,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     definition: Calculator,
     onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
     onResults?: (text: string) => void,
+    onLock?: (id: string, locked: boolean) => Promise<Calculator | undefined>,
   ): HTMLFormElement {
     const form = document.createElement("form");
     form.className = "calculator-test";
@@ -106,7 +108,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     }
     const inputs: Calculator["parameters"] = [
       ...definition.parameters,
-      ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value })),
+      ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value, locked: row.locked })),
     ];
     const inputsSection = document.createElement("div");
     inputsSection.className = "calculator-inputs";
@@ -152,7 +154,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           return Math.max(0, (coefficient.split(".")[1]?.length ?? 0) - Number(exponent));
         };
         input.onkeydown = event => {
-          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          if (input.readOnly || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
           const previous = read();
           if (!Number.isFinite(previous)) return;
           event.preventDefault();
@@ -163,7 +165,31 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         };
       }
       label.append(input);
-      inputsSection.append(label);
+      if (onLock) {
+        const row = document.createElement("div");
+        row.className = "calculator-number-row";
+        let locked = parameter.locked === true;
+        const lock = calculatorLock(input, caption, locked, async next => {
+          lock.button.disabled = true;
+          lock.set(next);
+          const saved = await onLock(parameter.id, next);
+          if (saved) {
+            locked = next;
+            if (next) {
+              const value = saved.parameters.find(field => field.id === parameter.id)?.default ??
+                saved.constants.find(field => field.id === parameter.id)?.value;
+              if (value !== undefined) input.value = input instanceof HTMLInputElement
+                ? String(value).replace(".", ",") : String(value);
+              dirty.delete(parameter.id);
+              evaluate();
+            }
+          }
+          lock.set(locked);
+          lock.button.disabled = false;
+        });
+        row.append(label, lock.button);
+        inputsSection.append(row);
+      } else inputsSection.append(label);
       return [parameter.id, read] as const;
     });
     if (fields.length) form.append(inputsSection);
@@ -177,7 +203,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       results.replaceChildren();
       try {
         const updated = withCalculatorValues(definition, new Map(fields.map(([id, read]) => [id, read()])));
-        const lines = visibleResultLines(updated, calculate(updated, new Map()));
+        const lines = calculatorResultLines(updated);
         for (const line of lines) {
           const row = document.createElement("p");
           row.textContent = line;
@@ -224,6 +250,18 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       clipboardText = text;
       copy.disabled = !text;
       content.querySelector(".calculator-copy-fallback")?.remove();
+    }, (id, locked) => {
+      const turn = ++revision;
+      const write = updateCalculatorValues(database, record.id, new Map(), new Map([[id, locked]])).then(definition => {
+        record.definition = definition;
+        if (view.isConnected && turn === revision) status.textContent = locked ? "Полето е заключено." : "Полето е отключено.";
+        return definition;
+      }, error => {
+        if (view.isConnected && turn === revision) report(error);
+        return undefined;
+      });
+      pending = write.then(() => {});
+      return write;
     });
     content.append(view);
     actions.prepend(action("Назад", () => void run(async () => { await pending; }).then(back)));

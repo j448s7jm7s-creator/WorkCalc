@@ -2,13 +2,13 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
-export type Parameter = Label & { default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[] };
+export type Parameter = Label & { default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; locked?: boolean };
 export type CalculatorResult = Label & { ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
 export type Calculator = {
   name: string;
   description?: string;
   parameters: Parameter[];
-  constants: { id: string; value: number }[];
+  constants: { id: string; value: number; locked?: boolean }[];
   tables: { id: string; rows: [number, number][] }[];
   formulas: { id: string; expression: Expression }[];
   results: CalculatorResult[];
@@ -81,7 +81,7 @@ export function validateCalculator(value: unknown): Calculator {
   }
 
   for (const item of array(shape.parameters, "parameters", 0, 40)) {
-    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices"]);
+    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "locked"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
     const initial = number(row.default, key);
@@ -90,6 +90,7 @@ export function validateCalculator(value: unknown): Calculator {
     if (min > initial || max < initial) invalid(key, "началната стойност е извън границите");
     if (Object.hasOwn(row, "step") && number(row.step, key) <= 0) invalid(key, "стъпката трябва да е положителна");
     if (Object.hasOwn(row, "abbreviation")) text(row.abbreviation, key, 16);
+    if (Object.hasOwn(row, "locked") && typeof row.locked !== "boolean") invalid(key, "locked трябва да е true или false");
     if (Object.hasOwn(row, "choices")) {
       const choices = array(row.choices, key, 1, 32).map(choice => number(choice, key));
       if (new Set(choices).size !== choices.length || choices.some(choice => choice < min || choice > max)) {
@@ -99,8 +100,10 @@ export function validateCalculator(value: unknown): Calculator {
     }
   }
   for (const item of array(shape.constants, "constants", 0, 64)) {
-    const row = object(item, "constants", ["id", "value"]);
-    number(row.value, declare(row.id, "constants", references));
+    const row = object(item, "constants", ["id", "value"], ["locked"]);
+    const key = declare(row.id, "constants", references);
+    number(row.value, key);
+    if (Object.hasOwn(row, "locked") && typeof row.locked !== "boolean") invalid(key, "locked трябва да е true или false");
   }
   for (const item of array(shape.tables, "tables", 0, 32)) {
     const row = object(item, "tables", ["id", "rows"]);

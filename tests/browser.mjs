@@ -338,6 +338,57 @@ test("статичен PWA проект, локално хранилище и р
     await backups.getByText("Библиотеката е възстановена.", { exact: true }).waitFor();
     await backups.getByRole("button", { name: "Затвори", exact: true }).click();
     await page.getByRole("button", { name: "Нова бележка", exact: true }).waitFor();
+    for (const count of [1, 2, 3, 10]) {
+      await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+      await calculatorDialog.getByRole("button", { name: "Нов калкулатор", exact: true }).click();
+      const calculatorName = `Проверка с ${count} формули`;
+      await calculatorDialog.getByLabel("Име на калкулатора").fill(calculatorName);
+      const expected = [];
+      for (let row = 1; row <= count; row++) {
+        if (row > 1) await calculatorDialog.getByRole("button", { name: "Добави формула", exact: true }).click();
+        const current = formula(row);
+        const [left, right] = row === 1 ? [564, 75] : [500, 24];
+        await current.getByLabel("Пояснение 1", { exact: true }).fill(`Вход ${row}`);
+        await current.getByLabel("Число 1", { exact: true }).fill(String(left));
+        await current.getByRole("button", { name: "−", exact: true }).click();
+        await current.getByLabel("Число 3", { exact: true }).fill(String(right));
+        assert.equal(await current.getByLabel(`Резултат ${row}`, { exact: true }).textContent(), String(left - right));
+        expected.push(`Резултат ${row}: ${left - right}`);
+      }
+      await calculatorDialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+      const rendered = calculatorDialog.locator(".calculator-results p");
+      await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
+      assert.deepEqual(await rendered.allTextContents(), expected);
+      await page.reload();
+      await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+      await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
+      await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
+      assert.deepEqual(await rendered.allTextContents(), expected);
+      if (count === 10) {
+        const input = calculatorDialog.getByLabel("Вход 1", { exact: true });
+        await calculatorDialog.getByRole("button", { name: "Заключи Вход 1", exact: true }).click();
+        await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
+        assert.equal(await input.getAttribute("readonly"), "");
+        await page.reload();
+        await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+        await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
+        assert.equal(await input.getAttribute("readonly"), "");
+        assert.equal(await input.inputValue(), "564");
+        await calculatorDialog.getByRole("button", { name: "Отключи Вход 1", exact: true }).click();
+        await calculatorDialog.getByText("Полето е отключено.", { exact: true }).waitFor();
+        await input.fill("565");
+        expected[0] = "Резултат 1: 490";
+        await calculatorDialog.getByText(expected[0], { exact: true }).waitFor();
+        await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
+        assert.deepEqual(await rendered.allTextContents(), expected);
+      }
+      await more();
+      await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
+      await calculatorDialog.getByText("Резултатите са копирани.", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), [calculatorName, ...expected].join("\n"));
+      await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
+      await calculatorDialog.getByRole("button", { name: "Затвори", exact: true }).click();
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

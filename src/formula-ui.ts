@@ -1,7 +1,8 @@
+import { calculatorLock } from "./calculator-lock.js";
 import { calculate, CalculatorError } from "./calculator.js";
 import type { Calculator, Expression, Parameter } from "./calculator.js";
-import { parseDecimal } from "./calculator-display.js";
-import { addFormulaRow, applyFormulaRows, assertUnused, compileFormula, dependsOn, formulaReferences, formulaRows, freshFormulaId, signs } from "./formula-builder.js";
+import { parseDecimal, resultDescription } from "./calculator-display.js";
+import { addFormulaRow, applyFormulaRows, assertUnused, compileFormula, dependsOn, ensureFormulaResult, formulaReferences, formulaRows, freshFormulaId, signs } from "./formula-builder.js";
 import type { FormulaRow, Token } from "./formula-builder.js";
 
 const defaultName = "Нов калкулатор";
@@ -72,7 +73,7 @@ export function formulaEditor(
   root.append(name, sheets);
 
   function resultName(row: FormulaRow): string {
-    return row.result && !/^R\d+$/u.test(row.result.label) ? row.result.label : "";
+    return row.result ? resultDescription(row.result.label) : "";
   }
   function parameter(id: string | undefined): Parameter | undefined {
     return draft.parameters.find(value => value.id === id);
@@ -114,10 +115,6 @@ export function formulaEditor(
       } catch { /* Blank, invalid and incomplete operands are shown as a dash. */ }
       if (output.value !== value) output.value = value;
     }
-  }
-
-  function resultMeta(row: FormulaRow): NonNullable<FormulaRow["result"]> {
-    return row.result ??= { id: freshFormulaId("result"), ref: row.id, label: "Резултат", hidden: true };
   }
 
   function render(): void {
@@ -226,7 +223,10 @@ export function formulaEditor(
                 } else {
                   // Giving a literal or legacy constant a label makes it a named input.
                   const newId = constant?.id ?? freshFormulaId("field");
-                  draft.parameters.push({ id: newId, label: explanation.value.trim() || "Число", default: parseDecimal(number.value) });
+                  draft.parameters.push({
+                    id: newId, label: explanation.value.trim() || "Число", default: parseDecimal(number.value),
+                    ...(constant?.locked ? { locked: true } : {}),
+                  });
                   if (constant) draft.constants = draft.constants.filter(value => value !== constant);
                   else added.add(newId);
                   row.tokens[tokenIndex] = ref(newId);
@@ -256,7 +256,22 @@ export function formulaEditor(
                 }
                 updateResults();
               };
-              line.append(explanation, number, remove);
+              const lock = calculatorLock(number, `число ${tokenIndex + 1}`, (field ?? constant)?.locked === true, locked => {
+                const current = parameter(id) ?? draft.constants.find(item => item.id === id);
+                if (current) {
+                  if (locked) current.locked = true;
+                  else delete current.locked;
+                } else {
+                  const value = parseDecimal(number.value);
+                  if (!Number.isFinite(value)) return;
+                  const newId = freshFormulaId("field");
+                  draft.parameters.push({ id: newId, label: "Число", default: value, locked });
+                  added.add(newId);
+                  row.tokens[tokenIndex] = ref(newId);
+                }
+                render();
+              });
+              line.append(explanation, number, lock.button, remove);
               if (focus === tokenIndex) queueMicrotask(() => number.focus());
             } else {
               const label = document.createElement("span");
@@ -275,8 +290,8 @@ export function formulaEditor(
       const outputLine = document.createElement("div");
       outputLine.className = "formula-output";
       const description = input(`Пояснение на резултат ${index + 1}`, resultName(row));
-      description.placeholder = "Резултат";
-      description.oninput = () => { resultMeta(row).label = description.value.trim() || "Резултат"; };
+      description.placeholder = `Резултат ${index + 1}`;
+      description.oninput = () => { ensureFormulaResult(row).label = description.value.trim() || "Резултат"; };
       const output = document.createElement("output");
       output.setAttribute("aria-label", `Резултат ${index + 1}`);
       outputLine.append(description, output);
@@ -310,8 +325,8 @@ export function formulaEditor(
       const visibility = document.createElement("label");
       const visible = document.createElement("input");
       visible.type = "checkbox";
-      visible.checked = !!row.result && !row.result.hidden;
-      visible.onchange = () => { resultMeta(row).hidden = !visible.checked; };
+      visible.checked = !row.result?.hidden;
+      visible.onchange = () => { ensureFormulaResult(row).hidden = !visible.checked; };
       visibility.append(visible, " Показвай резултата");
       menu.append(visibility);
       for (const [shift, label] of [[-1, "Премести нагоре"], [1, "Премести надолу"]] as const) {

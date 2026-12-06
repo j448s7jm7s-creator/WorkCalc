@@ -426,8 +426,10 @@ export function readCalculator(database: IDBDatabase, id: string): Promise<Saved
 
 export function updateCalculatorValues(
   database: IDBDatabase, id: string, values: ReadonlyMap<string, number>,
+  locks: ReadonlyMap<string, boolean> = new Map(),
 ): Promise<Calculator> {
   const changes = new Map(values);
+  const lockChanges = new Map(locks);
   return new Promise((resolve, reject) => {
     const tx = database.transaction(["calculators", "backupState"], "readwrite");
     const store = tx.objectStore("calculators");
@@ -441,7 +443,14 @@ export function updateCalculatorValues(
       try {
         const record = request.result as SavedCalculator | undefined;
         if (!record) throw new CalculatorError("Калкулаторът не е намерен.");
+        for (const field of [...record.definition.parameters, ...record.definition.constants]) {
+          if (field.locked && lockChanges.get(field.id) !== false) changes.delete(field.id);
+        }
         definition = withCalculatorValues(record.definition, changes);
+        for (const field of [...definition.parameters, ...definition.constants]) {
+          if (lockChanges.get(field.id) === true) field.locked = true;
+          if (lockChanges.get(field.id) === false) delete field.locked;
+        }
         store.put({ id, definition } satisfies SavedCalculator);
         markLibraryChanged(tx);
       } catch (error) {

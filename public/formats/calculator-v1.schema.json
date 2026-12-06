@@ -72,6 +72,7 @@
           "maxLength": 16,
           "pattern": "\\S"
         },
+        "locked": { "type": "boolean" },
         "choices": {
           "type": "array",
           "items": {
@@ -96,7 +97,8 @@
         },
         "value": {
           "type": "number"
-        }
+        },
+        "locked": { "type": "boolean" }
       }
     },
     "table": {

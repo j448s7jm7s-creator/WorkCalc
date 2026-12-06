@@ -121,6 +121,10 @@ export function addFormulaRow(rows: FormulaRow[], calculator: Calculator): Formu
   return { id, tokens: [], result: { id: freshFormulaId("result"), ref: id, label: abbreviation, abbreviation } };
 }
 
+export function ensureFormulaResult(row: FormulaRow): CalculatorResult {
+  return row.result ??= { id: freshFormulaId("result"), ref: row.id, label: "Резултат" };
+}
+
 export function isDirectResult(row: FormulaRow): boolean {
   const expression = row.tokens.length === 1 && typeof row.tokens[0] === "object" ? row.tokens[0].expression : null;
   return !!expression && typeof expression === "object" && "ref" in expression && expression.ref === row.direct;
