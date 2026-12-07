@@ -192,31 +192,52 @@ export function validateCalculator(value: unknown): Calculator {
   }
   const calculator = value as Calculator;
   if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
-  try {
-    calculate(calculator, new Map());
-  } catch (error) {
-    invalid(title, `началните стойности не могат да се изчислят. ${(error as Error).message}`);
+  // A numeric value can be stored even when a formula is outside its domain.
+  // Reject calculation errors that cannot depend on an editable value.
+  const inputs = new Set([...calculator.parameters, ...calculator.constants].map(({ id }) => id));
+  const checkedInputs = new Map<string, boolean>();
+  function dependsOnInput(key: string): boolean {
+    if (inputs.has(key)) return true;
+    const known = checkedInputs.get(key);
+    if (known !== undefined) return known;
+    const found = [...dependencies.get(key) ?? []].some(dependsOnInput);
+    checkedInputs.set(key, found);
+    return found;
   }
+  calculateOutcomes(calculator).forEach((outcome, index) => {
+    if ("error" in outcome && !dependsOnInput(calculator.results[index].ref)) {
+      invalid(title, `формулата не може да се изчисли. ${outcome.error}`);
+    }
+  });
   return calculator;
 }
 
-export function calculate(calculator: Calculator, inputs: ReadonlyMap<string, number>): number[] {
-  const values = new Map(calculator.constants.map(({ id, value }) => [id, value]));
-  for (const parameter of calculator.parameters) {
-    const value = number(inputs.get(parameter.id) ?? parameter.default, parameter.label);
-    if (value < (parameter.min ?? -Infinity) || value > (parameter.max ?? Infinity)) {
-      invalid(parameter.label, "стойността е извън допустимите граници");
-    }
-    if (parameter.choices && !parameter.choices.includes(value)) {
-      invalid(parameter.label, "изберете стойност от списъка");
-    }
-    values.set(parameter.id, value);
+export function checkedInput(field: Parameter, value: number): number {
+  number(value, field.label);
+  if (value < (field.min ?? -Infinity) || value > (field.max ?? Infinity)) {
+    invalid(field.label, "стойността е извън допустимите граници");
   }
+  if (field.choices && !field.choices.includes(value)) {
+    invalid(field.label, "изберете стойност от списъка");
+  }
+  return value;
+}
+
+function calculatorResolver(calculator: Calculator, inputs: ReadonlyMap<string, number>) {
+  const values = new Map<string, number>();
+  const parameters = new Map(calculator.parameters.map(field => [field.id, field]));
+  const constants = new Map(calculator.constants.map(field => [field.id, field.value]));
   const formulas = new Map(calculator.formulas.map(row => [row.id, row.expression]));
   const tables = new Map(calculator.tables.map(row => [row.id, new Map(row.rows)]));
   function resolve(key: string): number {
     if (values.has(key)) return values.get(key)!;
-    const value = evaluate(formulas.get(key)!, key);
+    const parameter = parameters.get(key);
+    const expression = formulas.get(key);
+    let value: number;
+    if (parameter) value = checkedInput(parameter, inputs.get(key) ?? parameter.default);
+    else if (constants.has(key)) value = number(inputs.get(key) ?? constants.get(key), key);
+    else if (expression !== undefined) value = evaluate(expression, key);
+    else invalid(key, "липсва стойност");
     values.set(key, value);
     return value;
   }
@@ -237,7 +258,26 @@ export function calculate(calculator: Calculator, inputs: ReadonlyMap<string, nu
     if (!Number.isFinite(result)) invalid(path, "недопустим математически резултат");
     return result;
   }
+  return resolve;
+}
+
+export function calculate(calculator: Calculator, inputs: ReadonlyMap<string, number>): number[] {
+  const resolve = calculatorResolver(calculator, inputs);
   return calculator.results.map(row => resolve(row.ref));
+}
+
+export type CalculationOutcome = { value: number } | { error: string };
+export function calculateOutcomes(
+  calculator: Calculator, inputs: ReadonlyMap<string, number> = new Map(),
+): CalculationOutcome[] {
+  const resolve = calculatorResolver(calculator, inputs);
+  return calculator.results.map(({ ref }) => {
+    try { return { value: resolve(ref) }; }
+    catch (error) {
+      if (!(error instanceof CalculatorError)) throw error;
+      return { error: error.message };
+    }
+  });
 }
 
 export function decodeCalculators(source: string): Calculator[] {

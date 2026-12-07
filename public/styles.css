@@ -471,3 +471,4 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 }
 .calculator-image-dialog > img { display: block; max-width: 100%; height: auto; }
 .calculator-image-dialog.actual-image > img { max-width: none; }
+.calculator-input-dependency { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 import { calculatorOutputs } from "./calculator-layout.js";
-import { calculate } from "./calculator.js";
+import { calculateOutcomes } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 
 const decimal = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][+-]?\d+)?$/u;
@@ -34,15 +34,22 @@ export function visibleResultLines(definition: Calculator, values: readonly numb
   return visibleResults(definition, values).map(result => result.line);
 }
 
+export function calculatorResultState(calculator: Calculator, inputs?: ReadonlyMap<string, number>) {
+  const definition = { ...calculator, results: calculatorOutputs(calculator) };
+  const outcomes = calculateOutcomes(definition, inputs);
+  const values = outcomes.map(outcome => "value" in outcome ? outcome.value : NaN);
+  const unavailable = new Map(definition.results.flatMap(({ id, hidden }, index) => {
+    const outcome = outcomes[index];
+    return !hidden && "error" in outcome ? [[id, outcome.error] as const] : [];
+  }));
+  return {
+    entries: new Map(visibleResults(definition, values).map(({ id, line }) => [id, line])),
+    unavailable,
+  };
+}
+
 export function calculatorResultEntries(calculator: Calculator): Map<string, string> {
-  const values = calculate(calculator, new Map());
-  const results = calculatorOutputs(calculator);
-  for (const result of results.slice(calculator.results.length)) {
-    try {
-      values.push(calculate({ ...calculator, results: [result] }, new Map())[0]);
-    } catch { values.push(NaN); }
-  }
-  return new Map(visibleResults({ ...calculator, results }, values).map(({ id, line }) => [id, line]));
+  return calculatorResultState(calculator).entries;
 }
 
 export function calculatorResultLines(calculator: Calculator): string[] {

@@ -1,3 +1,5 @@
+import { calculatorOutputs } from "./calculator-layout.js";
+import { formulaReferences } from "./formula-builder.js";
 import { inlineCalculatorImages } from "./calculator-images.js";
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
@@ -5,8 +7,8 @@ import type { LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
 import { calculatorLock } from "./calculator-lock.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
-import { calculatorResultEntries, displayCaption, parseDecimal, resultClipboardText } from "./calculator-display.js";
-import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, withCalculatorValues } from "./calculator.js";
+import { calculatorResultState, displayCaption, parseDecimal, resultClipboardText, resultDescription } from "./calculator-display.js";
+import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, checkedInput } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 import { listCalculators, readCalculator, readCalculatorImages, saveCalculators, updateCalculatorValues } from "./storage.js";
 import type { SavedCalculator } from "./storage.js";
@@ -102,7 +104,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     definition: Calculator,
     onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
     onResults?: (text: string) => void,
-    onLock?: (id: string, locked: boolean) => Promise<Calculator | undefined>,
+    onLock?: (id: string, locked: boolean, value: number) => Promise<Calculator | undefined>,
     images: ReadonlyMap<string, Blob> = new Map(),
   ): HTMLFormElement {
     const form = document.createElement("form");
@@ -120,7 +122,22 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       ...definition.parameters,
       ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value, locked: row.locked })),
     ];
-    const dirty = new Map<string, number>();
+    const usedBy = new Map<string, string[]>();
+    if (definition.layout !== undefined) {
+      const references = new Map(definition.formulas.map(({ id, expression }) => [id, formulaReferences([{ expression }])]));
+      for (const [index, result] of calculatorOutputs(definition).entries()) {
+        const name = resultDescription(result.label) || `Резултат ${index + 1}`;
+        const visited = new Set<string>();
+        function visit(ref: string): void {
+          if (visited.has(ref)) return;
+          visited.add(ref);
+          const nested = references.get(ref);
+          if (nested) nested.forEach(visit);
+          else usedBy.set(ref, [...usedBy.get(ref) ?? [], name]);
+        }
+        visit(result.ref);
+      }
+    }
     const fieldElements = new Map<string, HTMLElement>();
     const fields = inputs.map(parameter => {
       const label = document.createElement("label");
@@ -144,18 +161,21 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       input.value = input instanceof HTMLInputElement
         ? String(parameter.default).replace(".", ",") : String(parameter.default);
       const read = () => parseDecimal(input.value);
-      input.oninput = () => {
-        dirty.set(parameter.id, read());
-        const valid = evaluate();
-        const patch = valid ? new Map(dirty) : undefined;
-        void onValue?.(patch)?.then(saved => {
-          if (saved && patch) {
-            for (const [id, value] of patch) {
-              if (dirty.get(id) === value) dirty.delete(id);
-            }
-          }
-        });
-      };
+      let previousText = input.value;
+      function changed(): void {
+        if (input.value === previousText) return;
+        previousText = input.value;
+        const value = read();
+        // Validate the edited field separately so one draft cannot block another write.
+        let patch: Map<string, number> | undefined;
+        try { patch = new Map([[parameter.id, checkedInput(parameter, value)]]); }
+        catch { /* Leave the last valid value on disk. */ }
+        evaluate();
+        void onValue?.(patch);
+      }
+      input.oninput = changed;
+      input.onchange = changed;
+      input.onblur = changed;
       if (input instanceof HTMLInputElement && parameter.step !== undefined) {
         const step = parameter.step;
         const places = (value: number) => {
@@ -179,27 +199,30 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         row.className = "calculator-number-row";
         let locked = parameter.locked === true;
         const lock = calculatorLock(input, caption, locked, async next => {
+          changed();
+          let value: number;
+          try { value = checkedInput(parameter, read()); }
+          catch { return; }
           lock.button.disabled = true;
-          lock.set(next);
-          const saved = await onLock(parameter.id, next);
-          if (saved) {
-            locked = next;
-            if (next) {
-              const value = saved.parameters.find(field => field.id === parameter.id)?.default ??
-                saved.constants.find(field => field.id === parameter.id)?.value;
-              if (value !== undefined) input.value = input instanceof HTMLInputElement
-                ? String(value).replace(".", ",") : String(value);
-              dirty.delete(parameter.id);
-              evaluate();
-            }
-          }
+          if (next) lock.set(true);
+          const saved = await onLock(parameter.id, next, value);
+          if (saved) locked = next;
           lock.set(locked);
           lock.button.disabled = false;
         });
         row.append(label, lock.button);
+        if (definition.layout !== undefined) {
+          const hint = document.createElement("small");
+          hint.className = "calculator-input-dependency";
+          const names = usedBy.get(parameter.id);
+          hint.textContent = names?.length ? `Участва в: ${names.join(", ")}` : "Не участва в изчисленията";
+          hint.id = `dependency-${parameter.id}`;
+          input.setAttribute("aria-describedby", hint.id);
+          row.append(hint);
+        }
         fieldElements.set(parameter.id, row);
       } else fieldElements.set(parameter.id, label);
-      return [parameter.id, read] as const;
+      return { parameter, read, input };
     });
     const resultElements = new Map<string, HTMLElement>();
     const error = document.createElement("p");
@@ -227,26 +250,30 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     }
     form.append(error);
 
-    function evaluate(): boolean {
-      try {
-        const updated = withCalculatorValues(definition, new Map(fields.map(([id, read]) => [id, read()])));
-        const entries = calculatorResultEntries(updated);
-        const lines: string[] = [];
-        for (const [id, element] of resultElements) {
-          const line = entries.get(id) ?? "";
-          if (element.textContent !== line) element.textContent = line;
-          if (line) lines.push(line);
+    function evaluate(): void {
+      const values = new Map<string, number>();
+      let fieldError: string | undefined;
+      for (const { parameter, input, read } of fields) {
+        try {
+          values.set(parameter.id, checkedInput(parameter, read()));
+          input.removeAttribute("aria-invalid");
+        } catch (cause) {
+          values.set(parameter.id, NaN);
+          input.setAttribute("aria-invalid", "true");
+          fieldError ??= (cause as Error).message;
         }
-        error.hidden = true;
-        onResults?.(resultClipboardText(definition.name, definition.layout === undefined ? [...entries.values()] : lines));
-        return true;
-      } catch (cause) {
-        for (const element of resultElements.values()) element.textContent = "—";
-        onResults?.("");
-        error.textContent = (cause as Error).message;
-        error.hidden = false;
-        return false;
       }
+      const { entries, unavailable } = calculatorResultState(definition, values);
+      for (const [id, element] of resultElements) {
+        const line = entries.get(id) ?? "";
+        if (element.textContent !== line) element.textContent = line;
+      }
+      const message = fieldError ?? unavailable.values().next().value;
+      error.hidden = !message;
+      error.textContent = message ?? "";
+      const ids = definition.layout === undefined ? entries.keys() : resultElements.keys();
+      const lines = [...ids].flatMap(id => unavailable.has(id) ? [] : [entries.get(id)!]);
+      onResults?.(resultClipboardText(definition.name, lines));
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
     evaluate();
@@ -278,9 +305,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       clipboardText = text;
       copy.disabled = !text;
       content.querySelector(".calculator-copy-fallback")?.remove();
-    }, (id, locked) => {
+    }, (id, locked, value) => {
       const turn = ++revision;
-      const write = updateCalculatorValues(database, record.id, new Map(), new Map([[id, locked]])).then(definition => {
+      const write = updateCalculatorValues(database, record.id, new Map([[id, value]]), new Map([[id, locked]])).then(definition => {
         record.definition = definition;
         if (view.isConnected && turn === revision) status.textContent = locked ? "Полето е заключено." : "Полето е отключено.";
         return definition;
