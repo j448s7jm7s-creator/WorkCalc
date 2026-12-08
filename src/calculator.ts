@@ -1,3 +1,8 @@
+import { CalculatorGraph } from "./calculator-engine.js";
+import type { CalculationOutcome } from "./calculator-engine.js";
+import { CalculatorError, checkedNumber as number, invalid } from "./calculator-input.js";
+import { arithmetic as math, comparisons } from "./calculator-math.js";
+export { CalculatorError, checkedInput } from "./calculator-input.js";
 import { imageReferences } from "./calculator-images.js";
 import { validateLayout } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
@@ -19,25 +24,9 @@ export type Calculator = {
   layout?: LayoutItem[];
 };
 
-const math = new Map<string, [number, (...values: number[]) => number]>([
-  ["add", [2, (a, b) => a + b]], ["sub", [2, (a, b) => a - b]],
-  ["mul", [2, (a, b) => a * b]], ["div", [2, (a, b) => a / b]],
-  ["mod", [2, (a, b) => a % b]], ["pow", [2, Math.pow]],
-  ["min", [2, Math.min]], ["max", [2, Math.max]], ["abs", [1, Math.abs]],
-  ["sqrt", [1, Math.sqrt]], ["round", [1, Math.round]], ["ceil", [1, Math.ceil]], ["floor", [1, Math.floor]],
-]);
-const comparisons = new Map<string, (a: number, b: number) => boolean>([
-  ["eq", (a, b) => a === b], ["ne", (a, b) => a !== b], ["lt", (a, b) => a < b],
-  ["lte", (a, b) => a <= b], ["gt", (a, b) => a > b], ["gte", (a, b) => a >= b],
-]);
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
 const MAX_BATCH = 32;
 
-export class CalculatorError extends Error {}
-
-function invalid(path: string, message: string): never {
-  throw new CalculatorError(`${path}: ${message}`);
-}
 function object(value: unknown, path: string, required: string[], optional: string[] = []): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid(path, "очаква се обект");
   const record = value as Record<string, unknown>;
@@ -55,10 +44,6 @@ function text(value: unknown, path: string, max = 120): string {
 }
 function id(value: unknown, path: string): string {
   if (typeof value !== "string" || !identifier.test(value)) invalid(path, "невалиден идентификатор");
-  return value;
-}
-function number(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) invalid(path, "очаква се крайно число");
   return value;
 }
 function label(record: Record<string, unknown>, path: string): void {
@@ -212,72 +197,22 @@ export function validateCalculator(value: unknown): Calculator {
   return calculator;
 }
 
-export function checkedInput(field: Parameter, value: number): number {
-  number(value, field.label);
-  if (value < (field.min ?? -Infinity) || value > (field.max ?? Infinity)) {
-    invalid(field.label, "стойността е извън допустимите граници");
-  }
-  if (field.choices && !field.choices.includes(value)) {
-    invalid(field.label, "изберете стойност от списъка");
-  }
-  return value;
-}
-
-function calculatorResolver(calculator: Calculator, inputs: ReadonlyMap<string, number>) {
-  const values = new Map<string, number>();
-  const parameters = new Map(calculator.parameters.map(field => [field.id, field]));
-  const constants = new Map(calculator.constants.map(field => [field.id, field.value]));
-  const formulas = new Map(calculator.formulas.map(row => [row.id, row.expression]));
-  const tables = new Map(calculator.tables.map(row => [row.id, new Map(row.rows)]));
-  function resolve(key: string): number {
-    if (values.has(key)) return values.get(key)!;
-    const parameter = parameters.get(key);
-    const expression = formulas.get(key);
-    let value: number;
-    if (parameter) value = checkedInput(parameter, inputs.get(key) ?? parameter.default);
-    else if (constants.has(key)) value = number(inputs.get(key) ?? constants.get(key), key);
-    else if (expression !== undefined) value = evaluate(expression, key);
-    else invalid(key, "липсва стойност");
-    values.set(key, value);
-    return value;
-  }
-  function evaluate(expression: Expression, path: string): number {
-    if (typeof expression === "number") return expression;
-    if ("ref" in expression) return resolve(expression.ref);
-    if ("table" in expression) {
-      const key = evaluate(expression.key, path);
-      const result = tables.get(expression.table)!.get(key);
-      if (result === undefined) invalid(path, `в „${expression.table}“ няма стойност за ${key}`);
-      return result;
-    }
-    if ("if" in expression) {
-      const [{ op, args: [a, b] }, yes, no] = expression.if;
-      return evaluate(comparisons.get(op)!(evaluate(a, path), evaluate(b, path)) ? yes : no, path);
-    }
-    const result = math.get(expression.op)![1](...expression.args.map(arg => evaluate(arg, path)));
-    if (!Number.isFinite(result)) invalid(path, "недопустим математически резултат");
-    return result;
-  }
-  return resolve;
+function resolver(calculator: Calculator, inputs: ReadonlyMap<string, number>): CalculatorGraph {
+  const graph = new CalculatorGraph(calculator);
+  for (const [id, value] of inputs) graph.setInput(id, value);
+  return graph;
 }
 
 export function calculate(calculator: Calculator, inputs: ReadonlyMap<string, number>): number[] {
-  const resolve = calculatorResolver(calculator, inputs);
-  return calculator.results.map(row => resolve(row.ref));
+  const graph = resolver(calculator, inputs);
+  return calculator.results.map(row => graph.value(row.ref));
 }
 
-export type CalculationOutcome = { value: number } | { error: string };
 export function calculateOutcomes(
   calculator: Calculator, inputs: ReadonlyMap<string, number> = new Map(),
 ): CalculationOutcome[] {
-  const resolve = calculatorResolver(calculator, inputs);
-  return calculator.results.map(({ ref }) => {
-    try { return { value: resolve(ref) }; }
-    catch (error) {
-      if (!(error instanceof CalculatorError)) throw error;
-      return { error: error.message };
-    }
-  });
+  const graph = resolver(calculator, inputs);
+  return calculator.results.map(row => graph.outcome(row.ref));
 }
 
 export function decodeCalculators(source: string): Calculator[] {

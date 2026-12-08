@@ -31,6 +31,7 @@
   <main>
     <div class="heading">
       <h1>Библиотека</h1>
+      __PREVIEW_MESSAGE__
       <p>Работни чертежи и техническа документация</p>
     </div>
     <section class="library" aria-labelledby="folder-title" id="library">
@@ -39,6 +40,8 @@
         <span id="pdf-count">0 PDF</span>
       </div>
       <div class="library-tools">
+        <button id="select-entries" type="button" class="button" disabled aria-pressed="false">Избери</button>
+        <button id="move-selected" type="button" class="button" hidden>Премести избраните</button>
         <input id="library-search" type="search" aria-label="Търсене в библиотеката" placeholder="Търсене в библиотеката" disabled>
         <button id="back" class="button" type="button" hidden>← Нагоре</button>
         <details id="library-add">

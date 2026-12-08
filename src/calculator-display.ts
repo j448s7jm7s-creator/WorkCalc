@@ -1,4 +1,5 @@
 import { calculatorOutputs } from "./calculator-layout.js";
+import { CalculatorSession } from "./calculator-session.js";
 import { calculateOutcomes } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 
@@ -34,9 +35,10 @@ export function visibleResultLines(definition: Calculator, values: readonly numb
   return visibleResults(definition, values).map(result => result.line);
 }
 
-export function calculatorResultState(calculator: Calculator, inputs?: ReadonlyMap<string, number>) {
+export function calculatorResultState(calculator: Calculator, inputs?: ReadonlyMap<string, number>, session?: CalculatorSession) {
   const definition = { ...calculator, results: calculatorOutputs(calculator) };
-  const outcomes = calculateOutcomes(definition, inputs);
+  if (session && inputs) for (const [id, value] of inputs) session.setInput(id, value);
+  const outcomes = session ? definition.results.map(({ ref }) => session.outcome(ref)) : calculateOutcomes(definition, inputs);
   const values = outcomes.map(outcome => "value" in outcome ? outcome.value : NaN);
   const unavailable = new Map(definition.results.flatMap(({ id, hidden }, index) => {
     const outcome = outcomes[index];

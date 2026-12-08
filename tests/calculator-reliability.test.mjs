@@ -77,3 +77,49 @@ test("reported dimensions: unused 99 → 43, real dependency, and isolated inval
   model.parameters.find(parameter => parameter.id === "count").default = 0;
   assert.deepEqual(decodeCalculators(encodeCalculators([model])), [model]);
 });
+
+test("session invalidates only dependent results, and v1 arithmetic keeps its signed edge cases", async () => {
+  const { CalculatorSession } = await import("../dist/calculator-session.js");
+  const { incompatibleOutputs } = await import("../dist/calculator-compatibility.js");
+  const definition = calculator(op("mod", ref("a"), 3), [field("a", -5)]);
+  definition.formulas.push({ id: "constant", expression: op("round", -2.5) });
+  definition.results.push({ id: "other", label: "Друг", ref: "constant" });
+  assert.deepEqual(incompatibleOutputs(definition), []);
+  assert.deepEqual(calculate(calculator(op("min", 1 + Number.EPSILON, 1)), new Map()), [1]);
+  assert.deepEqual(calculate(calculator(op("max", 1, 1 + Number.EPSILON)), new Map()), [1 + Number.EPSILON]);
+  assert.ok(Object.is(calculate(calculator(op("min", 0, -0)), new Map())[0], -0));
+  assert.ok(Object.is(calculate(calculator(op("max", -0, 0)), new Map())[0], 0));
+  assert.deepEqual(calculate(calculator(op("ceil", 1 + Number.EPSILON)), new Map()), [2]);
+  assert.deepEqual(calculate(calculator(op("floor", 1 - Number.EPSILON)), new Map()), [0]);
+  const original = JSON.stringify(definition);
+  const session = new CalculatorSession(definition);
+  const stable = session.outcome("constant");
+  assert.deepEqual(stable, { value: -2 });
+  assert.deepEqual(session.outcome("formula"), { value: -2 });
+  session.setInput("a", NaN);
+  assert.ok("error" in session.outcome("formula"));
+  assert.equal(session.outcome("constant"), stable);
+  session.setInput("a", 9);
+  assert.deepEqual(session.outcome("formula"), { value: 0 });
+  assert.equal(JSON.stringify(definition), original);
+});
+
+test("rejected and slow writes keep later values in input order", async () => {
+  const { CalculatorWrites } = await import("../dist/calculator-writes.js");
+  const writes = new CalculatorWrites();
+  const completed = [];
+  let release;
+  const first = writes.enqueue(async () => {
+    await new Promise(resolve => { release = resolve; });
+    completed.push(9);
+  });
+  const blocked = writes.enqueue(async () => { throw new Error("quota"); });
+  const last = writes.enqueue(async () => { completed.push(43); });
+  await Promise.resolve();
+  assert.deepEqual(completed, []);
+  release();
+  await assert.rejects(blocked, /quota/u);
+  await writes.settled();
+  await Promise.all([first, last]);
+  assert.deepEqual(completed, [9, 43]);
+});

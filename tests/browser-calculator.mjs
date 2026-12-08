@@ -7,6 +7,10 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const playwright = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
 const engine = process.env.WORKCALC_BROWSER || "chromium";
+// Stock Linux WPE in this sandbox rejects IndexedDB Blob preparation.
+// Enable the binary fixture explicitly on a WebKit host with binary storage.
+const binaryFixture = engine === "chromium" || process.env.WORKCALC_WEBKIT_BLOBS === "1";
+const drawing = { kind: "image", alt: "Техническа схема", data: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=" };
 const ref = name => ({ ref: name });
 const op = (name, ...args) => ({ op: name, args });
 const model = {
@@ -23,11 +27,16 @@ const model = {
   ],
   results: [["r1", "width", "Един брой"], ["r2", "height", "Точен размер"], ["r3", "dependent", "Зависим"]]
     .map(([id, ref, label]) => ({ id, ref, label })),
-  layout: ["w", "n", "z", "r1", "h", "d", "r2", "k", "r3"]
-    .map(ref => ({ kind: ref.startsWith("r") ? "result" : "input", ref })),
+  layout: [
+    { kind: "section", text: "Разкрой" },
+    ...["w", "n", "z", "r1", "h", "d", "r2", "k", "r3"]
+      .map(ref => ({ kind: ref.startsWith("r") ? "result" : "input", ref })),
+    { kind: "divider" },
+    ...(binaryFixture ? [drawing] : []),
+  ],
 };
 
-test(`въвеждане и надеждност на калкулатора в ${engine}`, async t => {
+test(`въвеждане и надеждност на калкулатора в ${engine}`, { timeout: 60000 }, async t => {
   const dist = new URL("../dist/", import.meta.url);
   const mime = { js: "text/javascript", css: "text/css", html: "text/html", json: "application/json", mjs: "text/javascript", wasm: "application/wasm" };
   const server = createServer(async (req, res) => {
@@ -50,7 +59,7 @@ test(`въвеждане и надеждност на калкулатора в 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.WORKCALC_LIVE_URL || `http://127.0.0.1:${server.address().port}/`);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
-    assert.equal(await page.locator("#app-version").textContent(), "1.0.7");
+    assert.equal(await page.locator("#app-version").textContent(), "2.0.0");
     await page.evaluate(async definition => {
       const storage = await import("./storage.js");
       const db = await storage.openLibrary();
@@ -151,6 +160,8 @@ test(`въвеждане и надеждност на калкулатора в 
     }
     await open();
     await check("826", "1850", "828");
+    await dialog.getByRole("heading", { name: "Разкрой", exact: true }).waitFor();
+    if (binaryFixture) assert.equal(await dialog.getByRole("img", { name: drawing.alt }).evaluate(img => img.naturalWidth), 1);
     await field(1).fill("");
     await check("—", "1850", "—");
     await page.evaluate(() => {
@@ -160,6 +171,64 @@ test(`въвеждане и надеждност на калкулатора в 
     await dialog.locator("summary[aria-label='Още действия']").click();
     await dialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
     assert.equal(await page.evaluate(() => window.workcalcCopied), "Проверка на размерите\nТочен размер: 1850");
+    await dialog.locator("summary[aria-label='Още действия']").click();
+    await dialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
+    const sheet = number => dialog.getByRole("region", { name: `Формула ${number}`, exact: true });
+    const first = sheet(1);
+    const deduction = first.getByLabel("Число 5", { exact: true });
+    await deduction.fill("");
+    assert.equal(await first.getByLabel("Резултат 1", { exact: true }).textContent(), "—");
+    await deduction.press("4");
+    assert.equal(await first.getByLabel("Резултат 1", { exact: true }).textContent(), "878");
+    await deduction.press("3");
+    assert.equal(await first.getByLabel("Резултат 1", { exact: true }).textContent(), "839");
+    assert.equal(await deduction.evaluate(field => field === document.activeElement), true);
+    assert.match(await first.locator(".formula-expression").textContent(), /÷ 2 − 43/u);
+    await dialog.getByText("Други числови полета", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Премахни поле · Число", exact: true }).click();
+    await dialog.getByRole("button", { name: "Добави формула", exact: true }).click();
+    const fourth = sheet(4);
+    await fourth.getByLabel("Число 1", { exact: true }).fill("34");
+    await fourth.getByRole("button", { name: "−", exact: true }).click();
+    await fourth.getByLabel("Число 3", { exact: true }).fill("4");
+    await fourth.getByLabel("Пояснение на резултат 4", { exact: true }).fill("Нов резултат");
+    assert.equal(await fourth.getByLabel("Резултат 4", { exact: true }).textContent(), "30");
+    await fourth.getByRole("button", { name: "Смени знак −" }).click();
+    await fourth.getByRole("button", { name: "+", exact: true }).click();
+    assert.equal(await fourth.getByLabel("Резултат 4", { exact: true }).textContent(), "38");
+    await fourth.getByLabel("Още действия за формулата").click();
+    await fourth.getByRole("button", { name: "Премести нагоре" }).click();
+    assert.equal(await sheet(3).getByLabel("Резултат 3", { exact: true }).textContent(), "38");
+    await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    await dialog.getByText("Нов резултат: 38", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("Един брой: 839", { exact: true }).count(), 1);
+    const roundtrip = await page.evaluate(async () => {
+      const storage = await import("./storage.js");
+      const interchange = await import("./calculator.js");
+      const backup = await import("./backup-format.js");
+      const images = await import("./calculator-images.js");
+      const persistence = await import("./backup-storage.js");
+      const db = await storage.openLibrary();
+      const snapshot = await persistence.readLibrarySnapshot(db);
+      const original = snapshot.calculators[0];
+      const portable = await images.inlineCalculatorImages(original.definition, await storage.readCalculatorImages(db, original));
+      const exported = interchange.encodeCalculators([portable]);
+      const [copy] = interchange.decodeCalculators(exported);
+      const archive = await backup.exportBackup(snapshot, new Date().toISOString());
+      const inspection = await backup.inspectBackup(archive);
+      const recovered = await backup.unpackBackup(archive, inspection);
+      await persistence.replaceLibrary(db, recovered, snapshot.revision);
+      const [restored] = await storage.listCalculators(db);
+      db.close();
+      return { equal: JSON.stringify(restored.definition) === JSON.stringify(original.definition), id: restored.id,
+        image: copy.layout.find(item => item.kind === "image")?.data,
+        results: interchange.calculate(copy, new Map()), usedIds: copy.parameters.map(field => field.id) };
+    });
+    assert.equal(roundtrip.equal, true);
+    if (binaryFixture) assert.equal(roundtrip.image, drawing.data);
+    assert.deepEqual(roundtrip.results, [839, 1850, 38, 841]);
+    assert.ok(!roundtrip.usedIds.includes("z"));
     assert.deepEqual(errors, []);
+
   } finally { await browser.close(); }
 });

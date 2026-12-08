@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - run: npm ci
       - name: Build and verify
         run: npm test
       - uses: actions/upload-pages-artifact@v3

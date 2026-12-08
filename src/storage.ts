@@ -1,3 +1,4 @@
+import { libraryDatabaseName } from "./runtime-config.js";
 import { calculatorImageKey, calculatorImageStore, detachCalculatorImages, imageReferences, rasterBlob } from "./calculator-images.js";
 import { emptyNote, noteText, validateNote } from "./note-format.js";
 import type { Note } from "./note-format.js";
@@ -61,7 +62,7 @@ function requireAvailable(entries: Entry[], parentId: string | null, name: strin
 
 export function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("shopdraw", 8);
+    const request = indexedDB.open(libraryDatabaseName, 8);
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) request.result.createObjectStore("entries", { keyPath: "id" });
       if (event.oldVersion < 2) request.result.createObjectStore("pdfs");
@@ -208,11 +209,25 @@ export function renameEntry(database: IDBDatabase, id: string, value: string): P
 }
 
 export function moveEntry(database: IDBDatabase, id: string, parentId: string | null): Promise<void> {
+  return moveEntries(database, [id], parentId);
+}
+
+export function moveEntries(database: IDBDatabase, ids: readonly string[], parentId: string | null): Promise<void> {
+  const selected = new Set(ids);
+  if (!selected.size) return Promise.resolve();
   return transaction(database, "readwrite", (entries, metadata) => {
-    const entry = entryById(entries, id);
-    checkParent(entries, parentId, id);
-    requireAvailable(entries, parentId, entry.name, id);
-    metadata.put({ ...entry, parentId });
+    const names = new Set(entries.filter(entry => entry.parentId === parentId && !selected.has(entry.id))
+      .map(entry => nameKey(entry.name)));
+    const moving = [...selected].map(id => entryById(entries, id));
+    for (const entry of moving) {
+      checkParent(entries, parentId, entry.id);
+      const name = nameKey(entry.name);
+      if (names.has(name)) throw new LibraryError("В тази папка вече има елемент със същото име.");
+      names.add(name);
+    }
+    for (const entry of moving) {
+      if (entry.parentId !== parentId) metadata.put({ ...entry, parentId });
+    }
   });
 }
 

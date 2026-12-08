@@ -1,3 +1,4 @@
+import { expressionReferences } from "./calculator-engine.js";
 import { CalculatorError, validateCalculator } from "./calculator.js";
 import type { Calculator, CalculatorResult, Expression } from "./calculator.js";
 
@@ -53,19 +54,7 @@ export function formulaTokens(expression: Expression, minimum = 0): Token[] {
 
 export function formulaReferences(tokens: Token[]): Set<string> {
   const references = new Set<string>();
-  function visit(expression: Expression): void {
-    if (typeof expression === "number") return;
-    if ("ref" in expression) references.add(expression.ref);
-    else if ("op" in expression) expression.args.forEach(visit);
-    else if ("table" in expression) visit(expression.key);
-    else {
-      const [condition, yes, no] = expression.if;
-      condition.args.forEach(visit);
-      visit(yes);
-      visit(no);
-    }
-  }
-  for (const token of tokens) if (typeof token === "object") visit(token.expression);
+  for (const token of tokens) if (typeof token === "object") expressionReferences(token.expression, references);
   return references;
 }
 

@@ -1,3 +1,7 @@
+import { incompatibleOutputs } from "./calculator-compatibility.js";
+import { CalculatorWrites } from "./calculator-writes.js";
+import { CalculatorSession } from "./calculator-session.js";
+import { expressionText } from "./calculator-expression.js";
 import { calculatorOutputs } from "./calculator-layout.js";
 import { formulaReferences } from "./formula-builder.js";
 import { inlineCalculatorImages } from "./calculator-images.js";
@@ -18,6 +22,7 @@ type LibraryNavigation = {
   folder: () => string | null;
   refresh: () => Promise<void>;
   openPDF: (id: string) => Promise<void>;
+  move: (id: string) => void;
 };
 type Destination = { parentId?: string | null; pdfId?: string };
 
@@ -29,6 +34,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   const status = document.querySelector<HTMLParagraphElement>("#calculator-status")!;
   const picker = document.querySelector<HTMLInputElement>("#calculator-files")!;
   let busy = false;
+  let activeWrites: CalculatorWrites | undefined;
 
   function action(label: string, handler: () => void): HTMLButtonElement {
     const button = document.createElement("button");
@@ -40,6 +46,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     return button;
   }
   function reset(): void {
+    activeWrites = undefined;
     dialog.classList.remove("is-building", "is-using");
     content.replaceChildren();
     actions.replaceChildren();
@@ -90,7 +97,19 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         button.className = "button";
         button.textContent = record.definition.name;
         button.onclick = () => void run(async () => show(record, await readCalculatorImages(database, record)));
-        list.append(button);
+        const move = document.createElement("button");
+        move.type = "button";
+        move.className = "button";
+        move.textContent = "Премести";
+        move.setAttribute("aria-label", `Премести ${record.definition.name}`);
+        move.onclick = () => {
+          dialog.close();
+          navigation.move(record.id);
+        };
+        const row = document.createElement("div");
+        row.className = "calculator-library-row";
+        row.append(button, move);
+        list.append(row);
       }
       content.append(list);
       if (!records.length) content.textContent = "Все още няма записани калкулатори.";
@@ -170,8 +189,8 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         let patch: Map<string, number> | undefined;
         try { patch = new Map([[parameter.id, checkedInput(parameter, value)]]); }
         catch { /* Leave the last valid value on disk. */ }
-        evaluate();
         void onValue?.(patch);
+        evaluate();
       }
       input.oninput = changed;
       input.onchange = changed;
@@ -224,7 +243,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       } else fieldElements.set(parameter.id, label);
       return { parameter, read, input };
     });
-    const resultElements = new Map<string, HTMLElement>();
+    const resultElements = new Map<string, { line: Text; expression: HTMLElement }>();
+    const session = new CalculatorSession(definition);
+    const outputs = new Map(calculatorOutputs(definition).map(result => [result.id, result.ref]));
+    const expressions = new Map(definition.formulas.map(formula => [formula.id, formula.expression]));
+    const captions = new Map(inputs.map(field => [field.id, displayCaption(field.label, field.abbreviation)]));
     const error = document.createElement("p");
     error.setAttribute("role", "status");
     error.hidden = true;
@@ -235,7 +258,25 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         form.append(fieldElements.get(item.ref)!);
       } else if (item.kind === "result") {
         const result = document.createElement("p");
-        resultElements.set(item.ref, result);
+        const line = document.createTextNode("");
+        const description = document.createElement("span");
+        description.className = "calculator-result-expression";
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "calculator-expression-toggle";
+        toggle.setAttribute("aria-label", "Покажи формулата");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.onclick = () => {
+          const open = toggle.getAttribute("aria-expanded") !== "true";
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.setAttribute("aria-label", open ? "Скрий формулата" : "Покажи формулата");
+          description.hidden = !open;
+          if (!open) description.textContent = "";
+          else evaluate();
+        };
+        description.hidden = true;
+        result.append(line, toggle, description);
+        resultElements.set(item.ref, { line, expression: description });
         result.className = "calculator-inline-result";
         result.setAttribute("aria-live", "polite");
         form.append(result);
@@ -263,10 +304,20 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           fieldError ??= (cause as Error).message;
         }
       }
-      const { entries, unavailable } = calculatorResultState(definition, values);
-      for (const [id, element] of resultElements) {
-        const line = entries.get(id) ?? "";
-        if (element.textContent !== line) element.textContent = line;
+      const { entries, unavailable } = calculatorResultState(definition, values, session);
+      for (const [id, { line, expression }] of resultElements) {
+        const text = entries.get(id) ?? "";
+        if (line.data !== text) line.data = text;
+        if (expression.hidden) continue;
+        const ref = outputs.get(id)!;
+        const format = (key: string) => {
+          const value = session.outcome(key);
+          const caption = captions.get(key);
+          const number = "value" in value ? String(value.value).replace(".", ",") : "—";
+          return caption ? `${caption} [${number}]` : number;
+        };
+        const expanded = expressions.get(ref);
+        expression.textContent = expanded === undefined ? format(ref) : expressionText(expanded, format);
       }
       const message = fieldError ?? unavailable.values().next().value;
       error.hidden = !message;
@@ -281,8 +332,16 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   }
   function show(record: SavedCalculator, images: ReadonlyMap<string, Blob>, back = () => home()): void {
     reset();
+    const mismatches = incompatibleOutputs(record.definition);
+    if (mismatches.length) {
+      status.textContent = `Проверка за съвместимост: различен резултат за ${mismatches.join(", ")}. Оригиналният калкулатор е запазен.`;
+      action("Назад", back);
+      action("Експортирай оригиналния JSON", () => void exportFile([record]));
+      return;
+    }
     dialog.classList.add("is-using");
-    let pending = Promise.resolve();
+    const writes = new CalculatorWrites();
+    activeWrites = writes;
     let revision = 0;
     let clipboardText = "";
     const copy = action("Копирай резултатите", () => void copyResults(clipboardText, view));
@@ -291,7 +350,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       const turn = ++revision;
       status.textContent = "";
       if (!patch) return;
-      const write = updateCalculatorValues(database, record.id, patch).then(definition => {
+      const write = writes.enqueue(() => updateCalculatorValues(database, record.id, new Map(patch))).then(definition => {
         record.definition = definition;
         if (view.isConnected && turn === revision) status.textContent = "Стойността е запазена.";
         return true;
@@ -299,7 +358,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         if (view.isConnected && turn === revision) report(error);
         return false;
       });
-      pending = write.then(() => {});
       return write;
     }, text => {
       clipboardText = text;
@@ -307,7 +365,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       content.querySelector(".calculator-copy-fallback")?.remove();
     }, (id, locked, value) => {
       const turn = ++revision;
-      const write = updateCalculatorValues(database, record.id, new Map([[id, value]]), new Map([[id, locked]])).then(definition => {
+      const write = writes.enqueue(() => updateCalculatorValues(database, record.id, new Map([[id, value]]), new Map([[id, locked]]))).then(definition => {
         record.definition = definition;
         if (view.isConnected && turn === revision) status.textContent = locked ? "Полето е заключено." : "Полето е отключено.";
         return definition;
@@ -315,13 +373,12 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         if (view.isConnected && turn === revision) report(error);
         return undefined;
       });
-      pending = write.then(() => {});
       return write;
     }, images);
     content.append(view);
-    actions.prepend(action("Назад", () => void run(async () => { await pending; }).then(back)));
-    action("Редактирай структурата", () => void run(async () => { await pending; visual(record, () => show(record, images, back), undefined, images); }));
-    action("Експортирай JSON", () => void run(async () => { await pending; exportFile([record]); }));
+    actions.prepend(action("Назад", () => void run(async () => { await writes.settled(); }).then(back)));
+    action("Редактирай структурата", () => void run(async () => { await writes.settled(); visual(record, () => show(record, images, back), undefined, images); }));
+    action("Експортирай JSON", () => void run(async () => { await writes.settled(); exportFile([record]); }));
     const quick = action("Чертеж", () => {});
     const manage = action("Връзки", () => {});
     const menu = document.createElement("details");
@@ -344,7 +401,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       quick, manage,
       active: () => dialog.open && view.isConnected,
       navigate: async id => {
-        await pending;
+        await writes.settled();
         dialog.close();
         await navigation.openPDF(id);
       },
@@ -523,7 +580,17 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
 
   opener.disabled = false;
   opener.onclick = () => { dialog.showModal(); home(); };
-  dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+  dialog.addEventListener("cancel", event => {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    const writes = activeWrites;
+    if (writes) {
+      event.preventDefault();
+      void run(async () => { await writes.settled(); dialog.close(); });
+    }
+  });
   picker.onchange = () => {
     const files = Array.from(picker.files ?? []);
     picker.value = "";

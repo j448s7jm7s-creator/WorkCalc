@@ -9,7 +9,8 @@ import { makePDF } from "./pdf-fixture.mjs";
 import { makeZip } from "./zip-fixture.mjs";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
+const playwright = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
+const engine = process.env.WORKCALC_BROWSER || "chromium";
 const mimeTypes = {
   html: "text/html",
   css: "text/css",
@@ -30,7 +31,9 @@ test("статичен PWA проект, локално хранилище и р
   const files = await Promise.all(paths.map(async name => [name, await readFile(new URL(name, dist))]));
   const assets = new Map(files);
 
+  let offlineAtOrigin = false;
   const server = createServer((request, response) => {
+    if (offlineAtOrigin) return response.writeHead(503).end();
     const { pathname } = new URL(request.url, "http://localhost");
     const file = pathname === "/shopdraw/" ? "index.html" : pathname.replace(/^\/shopdraw\//, "");
     if (!assets.has(file)) {
@@ -46,7 +49,7 @@ test("статичен PWA проект, локално хранилище и р
   });
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}/shopdraw/`;
-  const browser = await chromium.launch({ executablePath: process.env.SHOPDRAW_CHROMIUM });
+  const browser = await playwright[engine].launch(engine === "chromium" ? { executablePath: process.env.SHOPDRAW_CHROMIUM } : {});
   const errors = [];
   try {
     const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
@@ -55,10 +58,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 1.0.7", { exact: true }).click();
+    await page.getByText("Версия 2.0.0", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 1.0.7", { exact: true }).click();
+    await page.getByText("Версия 2.0.0", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -84,10 +87,12 @@ test("статичен PWA проект, локално хранилище и р
     assert.deepEqual(stores, ["backupState", "calculatorImages", "calculators", "documentLinks", "entries", "notes", "pdfs", "thumbnails"]);
 
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await context.setOffline(true);
+    if (engine === "webkit") offlineAtOrigin = true;
+    else await context.setOffline(true);
     for (const path of ["?offline=1", "index.html"]) {
       const navigation = await page.goto(new URL(path, url).href);
-      assert.equal(navigation.fromServiceWorker(), true);
+      assert.equal(navigation.status(), 200);
+      if (engine === "chromium") assert.equal(navigation.fromServiceWorker(), true);
       await page.getByRole("heading", { name: "Библиотеката е празна" }).waitFor();
       await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     }
@@ -105,11 +110,15 @@ test("статичен PWA проект, локално хранилище и р
     await page.getByRole("button", { name: "Чертежи", exact: true }).click();
     await addFolder("Подпапка");
     const pdf = makePDF(4);
-    await page.locator("#pdf-picker").setInputFiles([
+    const duplicatePDFs = [
       { name: "Монтаж.pdf", mimeType: "application/pdf", buffer: pdf },
       { name: "монтаж.PDF", mimeType: "application/pdf", buffer: pdf },
-    ]);
-    await page.getByText("монтаж (2).pdf", { exact: true }).waitFor();
+    ];
+    await page.locator("#pdf-picker").setInputFiles(duplicatePDFs);
+    await page.getByText("монтаж (2).pdf", { exact: true }).waitFor({ timeout: 5000 }).catch(async error => {
+      console.error(await page.locator("#library").innerText(), await page.locator("#storage-status").textContent(), errors);
+      throw error;
+    });
     await page.getByLabel("Действия за Монтаж.pdf", { exact: true }).click();
     await page.getByRole("button", { name: "Преименувай" }).click();
     await modal.getByLabel("Име").fill("Схема");
@@ -203,7 +212,7 @@ test("статичен PWA проект, локално хранилище и р
     await calculatorDialog.getByLabel("Ширина (mm)").fill("700");
     await calculatorDialog.getByText("Дължина на рафта: 664 mm").waitFor();
     await calculatorDialog.getByRole("button", { name: "Потвърди запис" }).click();
-    await calculatorDialog.getByRole("button", { name: "Рафт между страници" }).click();
+    await calculatorDialog.getByRole("button", { name: "Рафт между страници", exact: true }).click();
     const more = () => calculatorDialog.getByLabel("Още действия", { exact: true }).click();
     await more();
     const jsonDownload = page.waitForEvent("download");
@@ -245,11 +254,19 @@ test("статичен PWA проект, локално хранилище и р
     await ceiling.fill("18.25");
     await calculatorDialog.getByText("Монтажна позиция: 42,5", { exact: true }).waitFor();
     await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    else await context.addInitScript(() => {
+      navigator.clipboard.writeText = async value => { window.workcalcTestClipboard = value; };
+    });
+    if (engine === "webkit") await page.evaluate(() => {
+      navigator.clipboard.writeText = async value => { window.workcalcTestClipboard = value; };
+    });
+    const copied = () => page.evaluate(chromium =>
+      chromium ? navigator.clipboard.readText() : window.workcalcTestClipboard, engine === "chromium");
     await more();
     await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
     await calculatorDialog.getByText("Резултатите са копирани.", { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Тест на конструктора\nМонтажна позиция: 42,5");
+    assert.equal(await copied(), "Тест на конструктора\nМонтажна позиция: 42,5");
 
     await page.reload();
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
@@ -403,7 +420,7 @@ test("статичен PWA проект, локално хранилище и р
       await more();
       await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
       await calculatorDialog.getByText("Резултатите са копирани.", { exact: true }).waitFor();
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), [calculatorName, ...expected].join("\n"));
+      assert.equal(await copied(), [calculatorName, ...expected].join("\n"));
       await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
       await calculatorDialog.getByRole("button", { name: "Затвори", exact: true }).click();
     }
@@ -493,7 +510,8 @@ test("статичен PWA проект, локално хранилище и р
     await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
     await arranged.getByRole("button", { name: "Заключи Общ отстъп", exact: true }).click();
     await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
-    await context.setOffline(true);
+    if (engine === "webkit") offlineAtOrigin = true;
+    else await context.setOffline(true);
     await page.reload();
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
     await calculatorDialog.getByRole("button", { name: "Blum AVENTOS HK-XS", exact: true }).click();
@@ -531,6 +549,26 @@ test("статичен PWA проект, локално хранилище и р
     await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
     await arranged.getByRole("heading", { name: "Монтаж на страницата", exact: true }).waitFor();
     assert.equal(await arranged.getByText("Незаписана промяна", { exact: true }).count(), 0);
+    await page.reload();
+    await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
+    await calculatorDialog.getByRole("button", { name: "Премести Blum AVENTOS HK-XS", exact: true }).click();
+    await modal.getByRole("button", { name: "Чертежи", exact: true }).click();
+    await modal.getByRole("button", { name: "Подпапка", exact: true }).click();
+    await modal.getByRole("button", { name: "Премести тук", exact: true }).click();
+    await modal.waitFor({ state: "hidden" });
+    await search.fill("Blum");
+    const resultRow = page.locator("#entries li").filter({ hasText: "Blum AVENTOS HK-XS" });
+    assert.match(await resultRow.textContent(), /Чертежи.*Подпапка/u);
+    await page.getByRole("button", { name: "Избери", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Избери Blum AVENTOS HK-XS", exact: true }).check();
+    await search.fill("План.pdf");
+    await page.getByRole("checkbox", { name: "Избери План.pdf", exact: true }).check();
+    await page.getByRole("button", { name: "Премести избраните", exact: true }).click();
+    await modal.getByRole("button", { name: "Премести тук", exact: true }).click();
+    await modal.waitFor({ state: "hidden" });
+    await page.reload();
+    await page.locator("#entries").getByRole("button", { name: "Blum AVENTOS HK-XS", exact: true }).waitFor();
+    await page.locator("#entries").getByRole("button", { name: "План.pdf", exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

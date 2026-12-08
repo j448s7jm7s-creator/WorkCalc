@@ -3,7 +3,7 @@ import { setupBackups } from "./backup-ui.js";
 import { openNote } from "./note-ui.js";
 import { setupCalculators } from "./calculator-ui.js";
 import {
-  children, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntry, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
+  children, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntries, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
 } from "./storage.js";
 import type { Entry } from "./storage.js";
 import { searchLibrary } from "./search.js";
@@ -45,6 +45,23 @@ let updateBackupReminder: (() => void) | undefined;
 let entries: Entry[] = [];
 let current: string | null = null;
 let busy = false;
+let selecting = false;
+const selected = new Set<string>();
+const selectEntries = document.querySelector<HTMLButtonElement>("#select-entries")!;
+const moveSelected = document.querySelector<HTMLButtonElement>("#move-selected")!;
+selectEntries.onclick = () => {
+  selecting = !selecting;
+  selected.clear();
+  render();
+};
+moveSelected.onclick = () => moveDialog([...selected], true);
+
+function showSelection(): void {
+  selectEntries.textContent = selecting ? "Готово с избора" : "Избери";
+  selectEntries.setAttribute("aria-pressed", String(selecting));
+  moveSelected.hidden = !selecting;
+  moveSelected.disabled = !selected.size;
+}
 let submit: (() => Promise<void>) | undefined;
 
 async function settleLibraryWrites(): Promise<boolean> {
@@ -73,6 +90,7 @@ function showFolder(id: string | null): void {
 
 function render(): void {
   updateBackupReminder?.();
+  showSelection();
   const folder = entries.find(entry => entry.id === current && entry.kind === "folder");
   current = folder?.id ?? null;
   const query = search.value.trim();
@@ -198,7 +216,7 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
   const menu = document.createElement("div");
   menu.append(
     button("Преименувай", () => nameDialog(entry)),
-    button("Премести", () => moveDialog(entry)),
+    button("Премести", () => moveDialog([entry.id])),
     button("Изтрий", () => deleteDialog(entry)),
   );
   if (entry.kind === "note") menu.prepend(button("Дублирай", () => void change(() => duplicateNote(database, entry.id))));
@@ -206,6 +224,18 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
     action.addEventListener("click", () => { actions.open = false; });
   }
   actions.append(summary, menu);
+  if (selecting) {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = selected.has(entry.id);
+    checkbox.setAttribute("aria-label", `Избери ${entry.name}`);
+    checkbox.onchange = () => {
+      if (checkbox.checked) selected.add(entry.id);
+      else selected.delete(entry.id);
+      showSelection();
+    };
+    label.prepend(checkbox);
+  }
   row.append(kind, label, actions);
   return row;
 }
@@ -235,7 +265,7 @@ function nameDialog(entry?: Entry): void {
   input.select();
 }
 
-function moveDialog(entry: Entry): void {
+function moveDialog(ids: string[], batch = false): void {
   let target: string | null = null;
   const caption = document.createElement("p");
   const navigation = document.createElement("div");
@@ -248,7 +278,7 @@ function moveDialog(entry: Entry): void {
     navigation.replaceChildren();
     if (folder) navigation.append(button("← Нагоре", () => choose(folder.parentId)));
     for (const item of children(entries, target)) {
-      if (item.kind === "folder" && item.id !== entry.id) {
+      if (item.kind === "folder" && !ids.includes(item.id)) {
         navigation.append(button(item.name, () => choose(item.id)));
       }
     }
@@ -256,7 +286,13 @@ function moveDialog(entry: Entry): void {
 
   choose(null);
   content.replaceChildren(caption, navigation);
-  showDialog("Преместване", "Премести тук", () => moveEntry(database, entry.id, target));
+  showDialog("Преместване", "Премести тук", async () => {
+    await moveEntries(database, ids, target);
+    if (batch) {
+      selecting = false;
+      selected.clear();
+    }
+  });
 }
 
 function deleteDialog(entry: Entry): void {
@@ -346,12 +382,13 @@ async function load(): Promise<void> {
     database = await openLibrary();
     entries = await listEntries(database);
     render();
+    selectEntries.disabled = false;
     newFolder.disabled = false;
     importButton.disabled = false;
     search.disabled = false;
     zipButton.disabled = false;
     newNote.disabled = newCalculator.disabled = false;
-    calculators = setupCalculators(database, { folder: () => current, refresh, openPDF: openDocument });
+    calculators = setupCalculators(database, { folder: () => current, refresh, openPDF: openDocument, move: id => moveDialog([id]) });
     updateBackupReminder = setupBackups(database, () => entries.length > 0, refresh);
   } catch (error) {
     storageStatus.textContent = error instanceof LibraryError ? error.message : "Локалното хранилище не е достъпно.";

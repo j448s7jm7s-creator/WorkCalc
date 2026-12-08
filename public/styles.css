@@ -472,3 +472,25 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .calculator-image-dialog > img { display: block; max-width: 100%; height: auto; }
 .calculator-image-dialog.actual-image > img { max-width: none; }
 .calculator-input-dependency { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.formula-expression { margin: .25rem 0; color: var(--muted); overflow-wrap: anywhere; }
+.calculator-expression-toggle {
+  float: inline-end;
+  min-width: 44px;
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+}
+.calculator-expression-toggle::before { content: "ƒ"; }
+.calculator-result-expression:not([hidden]) {
+  display: block;
+  clear: both;
+  margin-top: .35rem;
+  font-size: .9rem;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.calculator-library-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.calculator-library-row > :first-child { flex: 1 1 10rem; overflow-wrap: anywhere; }

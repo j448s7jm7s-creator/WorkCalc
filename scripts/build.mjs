@@ -1,3 +1,4 @@
+import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { cp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { relative } from "node:path";
@@ -5,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 
 const root = new URL("../", import.meta.url);
-const dist = new URL("dist/", root);
+const isolated = process.env.WORKCALC_PREVIEW === "1";
+const dist = new URL(isolated ? "dist-preview/" : "dist/", root);
 const { version } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 const publicAssets = [
   "index.html", "styles.css", "manifest.webmanifest", "icons", "pdfjs", "formats/calculator-v1.schema.json",
@@ -17,13 +19,31 @@ for (const path of publicAssets) {
 }
 const index = new URL("index.html", dist);
 const html = await readFile(index, "utf8");
-await writeFile(index, html.replace("__APP_VERSION__", version));
+await writeFile(index, html.replace("__APP_VERSION__", version).replace("__PREVIEW_MESSAGE__",
+  isolated ? '<p role="status">Тестова версия · отделна библиотека</p>' : ""));
 await writeFile(new URL("version.json", dist), JSON.stringify({ version }) + "\n");
 
 for (const file of await readdir(new URL("src/", root))) {
-  if (!file.endsWith(".ts")) continue;
+  if (!file.endsWith(".ts") || file === "calculator-math.ts") continue;
   const source = await readFile(new URL(`src/${file}`, root), "utf8");
-  await writeFile(new URL(file.replace(/\.ts$/, ".js"), dist), stripTypeScriptTypes(source));
+  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-v2"') : source;
+  await writeFile(new URL(file.replace(/\.ts$/, ".js"), dist), stripTypeScriptTypes(input));
+}
+
+const mathBundle = await build({
+  entryPoints: [fileURLToPath(new URL("src/calculator-math.ts", root))],
+  outfile: fileURLToPath(new URL("calculator-math.js", dist)),
+  bundle: true, minify: true, format: "esm", platform: "browser", target: "safari17",
+  legalComments: "linked", metafile: true,
+});
+const mathLicenses = new Set(Object.keys(mathBundle.metafile.inputs)
+  .filter(path => path.startsWith("node_modules/"))
+  .map(path => path.split("/").slice(1, path.startsWith("node_modules/@") ? 3 : 2).join("/")));
+for (const name of mathLicenses) {
+  const directory = new URL(`node_modules/${name}/`, root);
+  for (const license of (await readdir(directory)).filter(file => /^(licen[cs]e|notice)(\.|$)/iu.test(file))) {
+    await cp(new URL(license, directory), new URL(`licenses/${name}/${license}`, dist));
+  }
 }
 
 const worker = await readFile(new URL("src/sw.js", root), "utf8");

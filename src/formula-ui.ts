@@ -1,6 +1,7 @@
 import { calculatorLock } from "./calculator-lock.js";
-import { calculate, CalculatorError } from "./calculator.js";
-import type { Calculator, Expression, Parameter } from "./calculator.js";
+import { CalculatorSession } from "./calculator-session.js";
+import { expressionText } from "./calculator-expression.js";
+import type { Calculator, Parameter } from "./calculator.js";
 import { parseDecimal, resultDescription } from "./calculator-display.js";
 import { addFormulaRow, applyFormulaRows, assertUnused, compileFormula, dependsOn, ensureFormulaResult, formulaReferences, formulaRows, freshFormulaId, signs } from "./formula-builder.js";
 import type { FormulaRow, Token } from "./formula-builder.js";
@@ -89,31 +90,84 @@ export function formulaEditor(
     return applyFormulaRows({ ...draft, parameters, name: name.value.trim() || defaultName }, rows, reordered);
   }
 
-  const outputs = new Map<string, HTMLOutputElement>();
+  const outputs = new Map<string, { output: HTMLOutputElement; expression: HTMLElement }>();
+  const session = new CalculatorSession(draft);
+  function refreshStructure(): void {
+    const formulas = rows.flatMap(row => {
+      try { return [{ id: row.id, expression: compileFormula(row.tokens) }]; }
+      catch { return []; }
+    });
+    session.replaceStructure({ ...draft, formulas });
+    updateResults();
+  }
   function updateResults(): void {
-    const formulas = new Map<string, Expression>();
     for (const row of rows) {
-      try { formulas.set(row.id, compileFormula(row.tokens)); }
-      catch { /* An incomplete row does not hide other results. */ }
+      const current = outputs.get(row.id);
+      if (!current) continue;
+      const result = session.outcome(row.id);
+      const value = "value" in result ? format.format(result.value) : "—";
+      if (current.output.value !== value) current.output.value = value;
+      const text = row.tokens.map(token => typeof token === "string" ? token :
+        expressionText(token.expression, id => {
+          const field = parameter(id);
+          if (field) return Number.isFinite(field.default) ? format.format(field.default) : "—";
+          const constant = draft.constants.find(item => item.id === id);
+          if (constant) return format.format(constant.value);
+          const formula = rows.find(item => item.id === id);
+          return formula ? resultName(formula) || `Резултат ${rows.indexOf(formula) + 1}` : "—";
+        })).join(" ");
+      if (current.expression.textContent !== text) current.expression.textContent = text;
     }
-    const numbers = draft.parameters.filter(field => Number.isFinite(field.default));
-    for (const row of rows) {
-      const output = outputs.get(row.id);
-      if (!output) continue;
-      let value = "—";
-      try {
-        const expression = formulas.get(row.id);
-        if (expression === undefined) throw new CalculatorError("Незавършена формула.");
-        // The editor always refers to formulas by their persistent IDs.
-        const candidate: Calculator = {
-          ...draft, parameters: numbers,
-          formulas: [...formulas].map(([id, expression]) => ({ id, expression })),
-          results: [{ id: "preview", label: "Резултат", ref: row.id }],
-        };
-        const calculated = calculate(candidate, new Map())[0];
-        if (Number.isFinite(calculated)) value = format.format(calculated);
-      } catch { /* Blank, invalid and incomplete operands are shown as a dash. */ }
-      if (output.value !== value) output.value = value;
+  }
+
+  const otherFields = document.createElement("details");
+  const otherHeading = document.createElement("summary");
+  otherHeading.textContent = "Други числови полета";
+  const otherRows = document.createElement("div");
+  otherFields.append(otherHeading, otherRows);
+  root.append(otherFields);
+
+  function renderOtherFields(): void {
+    const shown = new Set(rows.flatMap(row => row.tokens.flatMap(token => tokenRef(token) ?? [])));
+    const fields = [...draft.parameters.filter(field => !added.has(field.id)), ...draft.constants]
+      .filter(field => !shown.has(field.id));
+    otherFields.hidden = !fields.length;
+    otherRows.replaceChildren();
+    for (const field of fields) {
+      const row = document.createElement("div");
+      row.className = "formula-operand";
+      const caption = "label" in field ? field.label : field.id;
+      const label = input(`Пояснение · ${caption}`, caption);
+      const initial = "default" in field ? field.default : field.value;
+      const number = input(`Число · ${caption}`, typed.get(field.id) ?? String(initial).replace(".", ","), true);
+      label.oninput = () => {
+        if ("label" in field) field.label = label.value.trim() || "Число";
+      };
+      if (!("label" in field)) label.readOnly = true;
+      number.oninput = () => {
+        typed.set(field.id, number.value);
+        const value = parseDecimal(number.value);
+        if ("default" in field) field.default = value;
+        else field.value = value;
+        session.setInput(field.id, value);
+        updateResults();
+      };
+      const lock = calculatorLock(number, caption, field.locked === true, locked => {
+        if (locked) field.locked = true;
+        else delete field.locked;
+        lock.set(locked);
+      });
+      const remove = button("×", () => {
+        try {
+          assertUnused(rows, field.id);
+          draft.parameters = draft.parameters.filter(item => item.id !== field.id);
+          draft.constants = draft.constants.filter(item => item.id !== field.id);
+          typed.delete(field.id);
+          render();
+        } catch (error) { report(error); }
+      }, `Премахни поле · ${caption}`);
+      row.append(label, number, lock.button, remove);
+      otherRows.append(row);
     }
   }
 
@@ -201,7 +255,7 @@ export function formulaEditor(
             line.append(change, remove);
           } else {
             line.className = "formula-operand";
-            const id = tokenRef(token);
+            let id = tokenRef(token);
             const field = parameter(id);
             const constant = draft.constants.find(value => value.id === id);
             const literal = typeof token.expression === "number" ? token.expression : undefined;
@@ -218,8 +272,9 @@ export function formulaEditor(
                 number.dataset.fieldValue = id;
               }
               explanation.oninput = () => {
-                if (field) {
-                  field.label = explanation.value.trim() || "Число";
+                const currentField = parameter(id);
+                if (currentField) {
+                  currentField.label = explanation.value.trim() || "Число";
                 } else {
                   // Giving a literal or legacy constant a label makes it a named input.
                   const newId = constant?.id ?? freshFormulaId("field");
@@ -246,7 +301,13 @@ export function formulaEditor(
                 if (currentField) currentField.default = value;
                 else if (currentConstant) currentConstant.value = value;
                 else {
-                  row.tokens[tokenIndex] = { expression: value };
+                  id = freshFormulaId("field");
+                  draft.parameters.push({ id, label: "Число", default: value });
+                  added.add(id);
+                  row.tokens[tokenIndex] = ref(id);
+                  explanation.dataset.fieldLabel = id;
+                  number.dataset.fieldValue = id;
+                  refreshStructure();
                 }
                 if (id) {
                   typed.set(id, number.value);
@@ -254,7 +315,8 @@ export function formulaEditor(
                     if (item !== number) item.value = number.value;
                   });
                 }
-                updateResults();
+                if (id) { session.setInput(id, value); updateResults(); }
+                else refreshStructure();
               };
               const lock = calculatorLock(number, `число ${tokenIndex + 1}`, (field ?? constant)?.locked === true, locked => {
                 const current = parameter(id) ?? draft.constants.find(item => item.id === id);
@@ -283,7 +345,8 @@ export function formulaEditor(
           }
           tokens.append(line);
         });
-        updateResults();
+        refreshStructure();
+        renderOtherFields();
       }
 
       const keypadButtons = signs.map(sign => button(sign, () => modify(sign, selected !== undefined)));
@@ -291,11 +354,13 @@ export function formulaEditor(
       outputLine.className = "formula-output";
       const description = input(`Пояснение на резултат ${index + 1}`, resultName(row));
       description.placeholder = `Резултат ${index + 1}`;
-      description.oninput = () => { ensureFormulaResult(row).label = description.value.trim() || "Резултат"; };
+      description.oninput = () => { ensureFormulaResult(row).label = description.value.trim() || "Резултат"; updateResults(); };
       const output = document.createElement("output");
       output.setAttribute("aria-label", `Резултат ${index + 1}`);
       outputLine.append(description, output);
-      outputs.set(row.id, output);
+      const expression = document.createElement("p");
+      expression.className = "formula-expression";
+      outputs.set(row.id, { output, expression });
       toolbar.append(...keypadButtons, button("=", () => { updateResults(); description.focus(); }, "Резултат"));
 
       const options = document.createElement("details");
@@ -320,6 +385,21 @@ export function formulaEditor(
         menu.append(button(`Вмъкни резултат · ${resultName(previous) || `Формула ${position + 1}`}`, () => {
           modify(ref(target));
           options.open = false;
+        }));
+      }
+      for (const [direction, wording] of [[-1, "наляво"], [1, "надясно"]] as const) {
+        menu.append(button(`Премести избрания елемент ${wording}`, () => {
+          const index = selected ?? focusedOperand;
+          if (index === undefined) return;
+          const operand = typeof row.tokens[index] === "object";
+          let target = index + direction;
+          while (target >= 0 && target < row.tokens.length &&
+            (operand ? typeof row.tokens[target] !== "object" : !operators.has(row.tokens[target]))) target += direction;
+          if (target < 0 || target >= row.tokens.length || (!operand && !operators.has(row.tokens[index]))) return;
+          [row.tokens[index], row.tokens[target]] = [row.tokens[target], row.tokens[index]];
+          selected = focusedOperand = undefined;
+          options.open = false;
+          renderTokens(operand ? target : undefined);
         }));
       }
       const visibility = document.createElement("label");
@@ -362,11 +442,13 @@ export function formulaEditor(
       const number = document.createElement("h3");
       number.textContent = `Формула ${index + 1}`;
       heading.append(number, options);
-      section.append(heading, tokens, toolbar, outputLine);
+      section.append(heading, tokens, toolbar, expression, outputLine);
       sheets.append(section);
       renderTokens();
     }
     sheets.append(button("Добави формула", () => { newRow(); render(); }, "Добави формула"));
+    refreshStructure();
+    renderOtherFields();
   }
   render();
   return { element: root, build };
