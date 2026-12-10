@@ -59,7 +59,7 @@ test(`въвеждане и надеждност на калкулатора в 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.WORKCALC_LIVE_URL || `http://127.0.0.1:${server.address().port}/`);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
-    assert.equal(await page.locator("#app-version").textContent(), "2.0.0");
+    assert.equal(await page.locator("#app-version").textContent(), "2.0.1");
     await page.evaluate(async definition => {
       const storage = await import("./storage.js");
       const db = await storage.openLibrary();
@@ -228,6 +228,55 @@ test(`въвеждане и надеждност на калкулатора в 
     if (binaryFixture) assert.equal(roundtrip.image, drawing.data);
     assert.deepEqual(roundtrip.results, [839, 1850, 38, 841]);
     assert.ok(!roundtrip.usedIds.includes("z"));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    const importDocument = {
+      format: "shopdraw-calculators", version: 1,
+      calculators: [{
+        ...model, name: "Интерактивен технически документ",
+        parameters: model.parameters.map(parameter => parameter.id === "n"
+          ? { ...parameter, choices: [1, 2], choiceLabels: ["Един детайл", "Два детайла"] } : parameter),
+      }],
+    };
+    const source = JSON.stringify(importDocument);
+    const add = page.getByText("Добави", { exact: true });
+    for (const folder of ["Проекти", "Чертежи"]) {
+      await add.click();
+      await page.getByRole("button", { name: "Нова папка" }).click();
+      await page.locator("#entry-dialog").getByRole("textbox").fill(folder);
+      await page.locator("#confirm").click();
+      await page.getByRole("button", { name: folder, exact: true }).click();
+    }
+    await add.click();
+    await page.getByRole("button", { name: "Постави JSON" }).click();
+    await dialog.getByRole("textbox", { name: "JSON" }).fill(source);
+    await dialog.getByRole("button", { name: "Преглед и тест" }).click();
+    const choices = dialog.getByRole("combobox", { name: "Брой" });
+    assert.deepEqual(await choices.locator("option").allTextContents(), ["Един детайл", "Два детайла"]);
+    await choices.selectOption("1");
+    await dialog.getByText("Един брой: 1714", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "Потвърди запис" }).click();
+    await page.getByRole("button", { name: importDocument.calculators[0].name, exact: true }).waitFor();
+
+    await add.click();
+    const fileChosen = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Импортирай JSON" }).click();
+    await (await fileChosen).setFiles({
+      name: "technical-document.json", mimeType: "application/json", buffer: Buffer.from(source),
+    });
+    await dialog.getByRole("button", { name: "Потвърди запис" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    const entries = await page.evaluate(async () => {
+      const storage = await import("./storage.js");
+      const db = await storage.openLibrary();
+      try { return await storage.listEntries(db); }
+      finally { db.close(); }
+    });
+    const folder = entries.find(entry => entry.name === "Чертежи");
+    const imports = entries.filter(entry => entry.kind === "calculator" && entry.parentId === folder.id);
+    assert.equal(imports.length, 2);
+    assert.equal(await page.locator("#folder-title").textContent(), folder.name);
+
     assert.deepEqual(errors, []);
 
   } finally { await browser.close(); }

@@ -42,7 +42,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await other.goto(url);
     await other.waitForFunction(() => !!navigator.serviceWorker.controller);
     let next;
-    if (['1.0.3', '1.0.4', '1.0.5'].includes(oldVersion)) {
+    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0'].includes(oldVersion)) {
       await page.getByText(`Версия ${oldVersion}`, {exact:true}).click();
       await page.getByRole('button', {name:'Провери за обновяване'}).click();
       await page.getByText('Налична е нова версия.', {exact:true}).waitFor();

@@ -11,7 +11,7 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
-export type Parameter = Label & { default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; locked?: boolean };
+export type Parameter = Label & { default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
 export type CalculatorResult = Label & { ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
 export type Calculator = {
   name: string;
@@ -70,7 +70,7 @@ export function validateCalculator(value: unknown): Calculator {
   }
 
   for (const item of array(shape.parameters, "parameters", 0, 40)) {
-    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "locked"]);
+    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
     const initial = number(row.default, key);
@@ -86,6 +86,17 @@ export function validateCalculator(value: unknown): Calculator {
         invalid(key, "изборът съдържа повторения или стойности извън границите");
       }
       if (!choices.includes(initial)) invalid(key, "стойността трябва да присъства в списъка за избор");
+      if (Object.hasOwn(row, "choiceLabels")) {
+        const path = `${key}.choiceLabels`;
+        if (Array.isArray(row.choiceLabels)) {
+          array(row.choiceLabels, path, choices.length, choices.length).forEach(value => text(value, path));
+        } else {
+          const labels = object(row.choiceLabels, path, [], choices.map(String));
+          for (const value of Object.values(labels)) text(value, path);
+        }
+      }
+    } else if (Object.hasOwn(row, "choiceLabels")) {
+      invalid(key, "choiceLabels изисква choices");
     }
   }
   for (const item of array(shape.constants, "constants", 0, 64)) {

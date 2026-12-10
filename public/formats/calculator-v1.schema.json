@@ -30,6 +30,7 @@
       "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
     },
     "parameter": {
+      "dependentRequired": { "choiceLabels": ["choices"] },
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -83,8 +84,20 @@
           "minItems": 1,
           "maxItems": 32,
           "uniqueItems": true
+        },
+        "choiceLabels": {
+          "oneOf": [
+            { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/choiceLabel" } },
+            { "type": "object", "maxProperties": 32, "additionalProperties": { "$ref": "#/$defs/choiceLabel" } }
+          ]
         }
       }
+    },
+    "choiceLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "\\S"
     },
     "constant": {
       "type": "object",

@@ -33,6 +33,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   const actions = document.querySelector<HTMLDivElement>("#calculator-actions")!;
   const status = document.querySelector<HTMLParagraphElement>("#calculator-status")!;
   const picker = document.querySelector<HTMLInputElement>("#calculator-files")!;
+  let fileImport: { destination: Destination; back: () => void } | undefined;
   let busy = false;
   let activeWrites: CalculatorWrites | undefined;
 
@@ -87,7 +88,8 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     status.textContent = message;
     action("Затвори", () => dialog.close());
     action("Нов калкулатор", () => visual(undefined, home));
-    action("Импортирай JSON", () => picker.click());
+    action("Импортирай JSON", () => chooseFile(home));
+    action("Постави JSON", () => pasteJSON(home));
     void run(async () => {
       const records = await listCalculators(database);
       const list = document.createElement("div");
@@ -165,9 +167,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       let input: HTMLInputElement | HTMLSelectElement;
       if (parameter.choices) {
         const select = document.createElement("select");
-        for (const value of parameter.choices) {
-          select.add(new Option(String(value).replace(".", ","), String(value)));
-        }
+        parameter.choices.forEach((value, index) => {
+          const labels = parameter.choiceLabels;
+          const caption = Array.isArray(labels) ? labels[index] : labels?.[String(value)];
+          select.add(new Option(caption ?? String(value).replace(".", ","), String(value)));
+        });
         input = select;
       } else {
         const number = document.createElement("input");
@@ -529,6 +533,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function preview(
     definitions: Calculator[], id?: string, back = () => home(),
     destination: Destination = { parentId: navigation.folder() },
+    onSaved?: () => void,
   ): void {
     reset();
     const heading = document.createElement("p");
@@ -553,6 +558,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       if (!saved) return;
       void navigation.refresh().catch(() => {});
       if (destination.pdfId) await open(saved[0]);
+      else if (onSaved) onSaved();
       else home("Калкулаторите са записани.");
     });
   }
@@ -591,10 +597,52 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       void run(async () => { await writes.settled(); dialog.close(); });
     }
   });
+  const closeImport = () => dialog.close();
+  function chooseFile(back: () => void): void {
+    fileImport = { destination: { parentId: navigation.folder() }, back };
+    (dialog.open ? dialog : document.body).append(picker);
+    picker.click();
+  }
+  function pasteJSON(back: () => void, destination = { parentId: navigation.folder() }, draft = ""): void {
+    if (!dialog.open) dialog.showModal();
+    reset();
+    const label = document.createElement("label");
+    label.textContent = "JSON";
+    const area = document.createElement("textarea");
+    area.spellcheck = false;
+    area.autocapitalize = "off";
+    area.rows = 10;
+    area.value = draft;
+    label.append(area);
+    content.append(label);
+    action("Отказ", back);
+    action("Преглед и тест", () => {
+      try {
+        preview(decodeCalculators(area.value), undefined, () => pasteJSON(back, destination, area.value),
+          destination, back === closeImport ? closeImport : undefined);
+      } catch (error) { report(error); }
+    });
+    area.focus();
+  }
+
+  const importFile = document.querySelector<HTMLButtonElement>("#import-calculator-json")!;
+  const paste = document.querySelector<HTMLButtonElement>("#paste-calculator-json")!;
+  importFile.disabled = paste.disabled = false;
+  importFile.onclick = () => chooseFile(closeImport);
+  paste.onclick = () => pasteJSON(closeImport);
   picker.onchange = () => {
     const files = Array.from(picker.files ?? []);
+    const request = fileImport;
+    fileImport = undefined;
     picker.value = "";
-    if (files.length) void run(async () => preview(await readCalculatorFiles(files)));
+    if (!files.length || !request) return;
+    if (!dialog.open) {
+      dialog.showModal();
+      reset();
+      action("Затвори", closeImport);
+    }
+    void run(async () => preview(await readCalculatorFiles(files), undefined, request.back, request.destination,
+      request.back === closeImport ? closeImport : undefined));
   };
   function create(): void {
     if (!dialog.open) dialog.showModal();

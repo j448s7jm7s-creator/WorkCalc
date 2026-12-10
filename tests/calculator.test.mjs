@@ -25,6 +25,24 @@ test("documented calculators import singly and as one or more files, then round-
   assert.throws(() => calculate(restored[1], new Map([["panel", 17]])), /няма стойност/u);
 });
 
+test("numeric choices retain their labels through files and exports", async () => {
+  const definition = decodeCalculators(example)[1];
+  const panel = definition.parameters[1];
+  panel.choices = [16, 18];
+  for (const labels of [["Тънък", "Дебел"], { 16: "Тънък" }]) {
+    panel.choiceLabels = labels;
+    const [restored] = await readCalculatorFiles([file(encodeCalculators([definition]))]);
+    assert.deepEqual(restored, definition);
+    assert.deepEqual(calculate(restored, new Map([["panel", 16]])), [594]);
+  }
+  for (const labels of [["Тънък"], { 20: "Дебел" }, [" ", "Дебел"]]) {
+    panel.choiceLabels = labels;
+    assert.throws(() => encodeCalculators([definition]), /choiceLabels/u);
+  }
+  delete panel.choices;
+  assert.throws(() => encodeCalculators([definition]), /choiceLabels/u);
+});
+
 test("rejects malformed, incompatible and mathematically invalid definitions", async () => {
   const valid = decodeCalculators(example)[0];
   const envelope = definition => JSON.stringify({ format: "shopdraw-calculators", version: 1, calculators: [definition] });

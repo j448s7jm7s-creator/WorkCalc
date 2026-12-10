@@ -58,10 +58,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.0.0", { exact: true }).click();
+    await page.getByText("Версия 2.0.1", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.0.0", { exact: true }).click();
+    await page.getByText("Версия 2.0.1", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -205,7 +205,9 @@ test("статичен PWA проект, локално хранилище и р
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
     const calculatorDialog = page.getByRole("dialog", { name: "Калкулатори" });
     await calculatorDialog.getByText("Все още няма записани калкулатори.").waitFor();
-    await page.locator("#calculator-files").setInputFiles({
+    const calculatorFile = page.waitForEvent("filechooser");
+    await calculatorDialog.getByRole("button", { name: "Импортирай JSON" }).click();
+    await (await calculatorFile).setFiles({
       name: "calculators.json", mimeType: "application/json", buffer: Buffer.from(calculatorJSON),
     });
     await calculatorDialog.getByText("Предварителен преглед · 2 калкулатора").waitFor();
