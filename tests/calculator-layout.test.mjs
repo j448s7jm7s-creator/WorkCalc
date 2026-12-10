@@ -106,3 +106,12 @@ test("the public schema declares every implemented layout kind", async () => {
   const kinds = schema.$defs.layoutItem.oneOf.map(branch => branch.properties.kind.const);
   assert.deepEqual(new Set(kinds), new Set(layout.map(item => item.kind)));
 });
+
+test("structured rich text and a document without calculation results round-trip", () => {
+  const note = { version: 1, children: [{ tag: "p", children: [{ tag: "strong", children: ["Монтаж"] }] }] };
+  const doc = { name: "Инструкции", parameters: [], constants: [], tables: [], formulas: [], results: [],
+    layout: [{ kind: "richText", content: note }, { kind: "table", rows: [["Детайл"], ["Рафт"]] }] };
+  assert.deepEqual(decodeCalculators(encodeCalculators([doc])), [doc]);
+  const invalid = { ...doc, layout: [{ kind: "richText", content: { version: 1, children: [{ tag: "script", children: [] }] } }] };
+  assert.throws(() => encodeCalculators([invalid]), /layout/u);
+});

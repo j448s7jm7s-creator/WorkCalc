@@ -172,7 +172,7 @@ export function validateCalculator(value: unknown): Calculator {
   }
   formulas.forEach(({ key }) => visit(key));
 
-  for (const item of array(shape.results, "results", 1, 40)) {
+  for (const item of array(shape.results, "results", 0, 40)) {
     const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden"]);
     const key = id(row.id, "results");
     if (resultIds.has(key)) invalid(key, "повторен идентификатор на резултат");

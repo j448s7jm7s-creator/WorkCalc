@@ -1,3 +1,5 @@
+import { appendNote } from "./note-dom.js";
+import { validateNote } from "./note-format.js";
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
 import { rasterBlob } from "./calculator-images.js";
@@ -80,17 +82,19 @@ function renderTable(item: Extract<LayoutItem, { kind: "table" }>): HTMLElement 
   wrapper.className = "calculator-layout-table";
   const table = document.createElement("table");
   if (item.caption) table.createCaption().textContent = item.caption;
-  if (item.headers) {
+  const [first, ...remaining] = item.rows;
+  const headers = item.headers ?? first;
+  if (headers) {
     const header = table.createTHead().insertRow();
-    for (const text of item.headers) {
+    for (const text of headers) {
       const cell = document.createElement("th");
       cell.scope = "col";
-      cell.textContent = text;
+      cell.textContent = String(text);
       header.append(cell);
     }
   }
   const body = table.createTBody();
-  for (const data of item.rows) {
+  for (const data of item.headers ? item.rows : remaining) {
     const row = body.insertRow();
     for (const cell of data) row.insertCell().textContent = String(cell);
   }
@@ -139,7 +143,10 @@ export function layoutContent(
   );
   element.className = `calculator-layout-${item.kind}`;
   if ("text" in item) element.textContent = item.text;
-  if (item.kind === "richText") appendRichText(element, item.html);
+  if (item.kind === "richText") {
+    if (item.content) appendNote(element, item.content);
+    else appendRichText(element, item.html!);
+  }
   return element;
 }
 
@@ -182,6 +189,7 @@ export function editCalculatorLayout(
   let reading = false;
   let replacement: Extract<LayoutItem, { kind: "image" }> | undefined;
   const tableDrafts = new WeakMap<LayoutItem, string>();
+  const noteDrafts = new WeakMap<LayoutItem, string>();
   const formulaOptions = new Map<string, HTMLButtonElement>();
 
   function editorField(label: string, value: string, change: (value: string) => void, multiline = false): HTMLElement {
@@ -208,7 +216,10 @@ export function editCalculatorLayout(
       row.dataset.kind = item.kind;
       row.append(title);
       if (item.kind === "richText") {
-        const field = editorField("HTML на форматирания текст", item.html, value => { item.html = value; }, true);
+        const field = item.content
+          ? editorField("Структуриран форматиран текст (JSON)", noteDrafts.get(item) ?? JSON.stringify(item.content, null, 2),
+            value => { noteDrafts.set(item, value); }, true)
+          : editorField("HTML на форматирания текст", item.html!, value => { item.html = value; }, true);
         field.dataset.control = "primary";
         row.append(field);
       } else if (item.kind === "link") {
@@ -283,7 +294,7 @@ export function editCalculatorLayout(
     options.append(button(contentLabels[kind], () => addItem({ kind, text: "" })));
   }
   options.append(
-    button(contentLabels.richText, () => addItem({ kind: "richText", html: "<p></p>" })),
+    button(contentLabels.richText, () => addItem({ kind: "richText", content: { version: 1, children: [] } })),
     button(contentLabels.table, () => addItem({ kind: "table", headers: ["Колона"], rows: [[""]] })),
     button(contentLabels.link, () => addItem({ kind: "link", text: "", href: "" })),
     button(contentLabels.divider, () => addItem({ kind: "divider" })),
@@ -329,6 +340,11 @@ export function editCalculatorLayout(
     get items() {
       if (reading) throw new CalculatorError("Изчакайте обработката на изображението.");
       return items.map(item => {
+        const note = noteDrafts.get(item);
+        if (note !== undefined) {
+          try { return { kind: "richText", content: validateNote(JSON.parse(note)) }; }
+          catch { throw new CalculatorError("Невалиден структуриран форматиран текст."); }
+        }
         const draft = tableDrafts.get(item);
         if (draft === undefined) return item;
         try {

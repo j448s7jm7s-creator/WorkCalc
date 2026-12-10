@@ -1,10 +1,12 @@
+import { validateNote } from "./note-format.js";
+import type { Note } from "./note-format.js";
 import { imageIdPattern, isImageData } from "./calculator-images.js";
 import type { Calculator, CalculatorResult } from "./calculator.js";
 
 export type LayoutItem =
   | { kind: "input" | "result" | "formula"; ref: string }
   | { kind: "section" | "subtitle" | "text" | "resultHeading"; text: string }
-  | { kind: "richText"; html: string }
+  | ({ kind: "richText" } & ({ html: string; content?: never } | { content: Note; html?: never }))
   | { kind: "table"; headers?: string[]; rows: (string | number)[][]; caption?: string }
   | ({ kind: "link" } & ({ text: string; label?: never } | { label: string; text?: never }) &
     ({ href: string; url?: never } | { url: string; href?: never }))
@@ -93,7 +95,11 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
         if (Object.keys(item).length !== 2 || !layoutText(item.text, item.kind === "text" ? 4000 : 120)) fail("невалиден текст");
         break;
       case "richText":
-        if (Object.keys(item).length !== 2 || !layoutText(item.html, 32000)) fail("невалиден форматиран текст");
+        if (Object.keys(item).length !== 2) fail("невалиден форматиран текст");
+        if (Object.hasOwn(item, "content")) {
+          try { validateNote(item.content); }
+          catch { fail("невалидна структурирана бележка"); }
+        } else if (!layoutText(item.html, 32000)) fail("невалиден форматиран текст");
         break;
       case "link":
         if (Object.keys(item).length !== 3 || !layoutText(item.text ?? item.label, 120) ||

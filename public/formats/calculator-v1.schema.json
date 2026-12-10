@@ -425,7 +425,7 @@
           "items": {
             "$ref": "#/$defs/result"
           },
-          "minItems": 1,
+          "minItems": 0,
           "maxItems": 40
         },
         "description": {
@@ -441,6 +441,79 @@
           }
         }
       }
+    },
+    "richNode": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tag",
+            "children"
+          ],
+          "properties": {
+            "tag": {
+              "enum": [
+                "p",
+                "div",
+                "br",
+                "h1",
+                "h2",
+                "h3",
+                "ul",
+                "ol",
+                "li",
+                "strong",
+                "em",
+                "u",
+                "s",
+                "span"
+              ]
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/richNode"
+              }
+            },
+            "color": {
+              "enum": [
+                "default",
+                "red",
+                "green",
+                "blue",
+                "orange",
+                "yellow"
+              ]
+            },
+            "highlight": {
+              "enum": [
+                "red",
+                "green",
+                "blue",
+                "orange",
+                "yellow"
+              ]
+            },
+            "size": {
+              "enum": [
+                "small",
+                "large",
+                "xlarge"
+              ]
+            },
+            "checklist": {
+              "const": true
+            },
+            "checked": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
     },
     "layoutLinkText": {
       "type": "string",
@@ -583,12 +656,30 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "kind",
-            "html"
+            "kind"
           ],
           "properties": {
             "kind": {
               "const": "richText"
+            },
+            "content": {
+              "type": "object",
+              "required": [
+                "version",
+                "children"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/richNode"
+                  }
+                }
+              }
             },
             "html": {
               "type": "string",
@@ -596,7 +687,19 @@
               "minLength": 1,
               "pattern": "\\S"
             }
-          }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "content"
+              ]
+            },
+            {
+              "required": [
+                "html"
+              ]
+            }
+          ]
         },
         {
           "type": "object",
