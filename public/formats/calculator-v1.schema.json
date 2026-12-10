@@ -442,6 +442,17 @@
         }
       }
     },
+    "layoutLinkText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "\\S"
+    },
+    "layoutLinkURL": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^@/?#\\s\\\\]+(?:[/?#][^\\s\\\\]*)?$"
+    },
     "layoutItem": {
       "oneOf": [
         {
@@ -565,6 +576,125 @@
             "alt": {
               "type": "string",
               "maxLength": 200
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "html"
+          ],
+          "properties": {
+            "kind": {
+              "const": "richText"
+            },
+            "html": {
+              "type": "string",
+              "maxLength": 32000,
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "rows"
+          ],
+          "properties": {
+            "kind": {
+              "const": "table"
+            },
+            "headers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "allOf": [
+            { "oneOf": [{ "required": ["text"] }, { "required": ["label"] }] },
+            { "oneOf": [{ "required": ["href"] }, { "required": ["url"] }] }
+          ],
+          "properties": {
+            "kind": { "const": "link" },
+            "text": { "$ref": "#/$defs/layoutLinkText" },
+            "label": { "$ref": "#/$defs/layoutLinkText" },
+            "href": { "$ref": "#/$defs/layoutLinkURL" },
+            "url": { "$ref": "#/$defs/layoutLinkURL" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "formula"
+            },
+            "ref": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "kind": {
+              "const": "resultHeading"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "\\S"
             }
           }
         }

@@ -423,6 +423,18 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 .calculator-arranged .calculator-layout-section { margin: .85rem 0 0; font-size: 1.15rem; overflow-wrap: anywhere; }
 .calculator-arranged .calculator-layout-subtitle { margin: .3rem 0 0; font-size: 1rem; overflow-wrap: anywhere; }
 .calculator-layout-text { white-space: pre-wrap; }
+.calculator-layout-resultHeading { margin: .65rem 0 0; font-size: 1.05rem; }
+.calculator-layout-richText, .calculator-layout-link, .calculator-layout-formula { min-width: 0; overflow-wrap: anywhere; }
+.calculator-layout-table, .calculator-layout-richText { overflow-x: auto; }
+.calculator-layout-table table, .calculator-layout-richText table { width: 100%; border-collapse: collapse; }
+:is(.calculator-layout-table, .calculator-layout-richText) :is(th, td) {
+  padding: .4rem .55rem;
+  border: 1px solid var(--line);
+  text-align: start;
+}
+.calculator-layout-table caption { padding: .3rem; font-weight: 700; }
+.calculator-layout-formula { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }
+.calculator-layout-formula output { font-weight: 700; font-variant-numeric: tabular-nums; }
 .calculator-layout-divider { width: 100%; margin: .5rem 0; border: 0; border-top: 1px solid var(--line); }
 .calculator-layout-image { display: block; max-width: 100%; height: auto; border-radius: .25rem; }
 .calculator-arranged .calculator-inline-result {

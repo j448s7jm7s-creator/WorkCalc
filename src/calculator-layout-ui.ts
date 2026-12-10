@@ -1,13 +1,14 @@
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
 import { rasterBlob } from "./calculator-images.js";
-import { arrangeCalculator, calculatorOutputs } from "./calculator-layout.js";
+import { arrangeCalculator, calculatorOutputs, safeLayoutLink } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 
 const contentLabels = {
-  section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", divider: "Разделител", image: "Изображение",
+  section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", richText: "Форматиран текст",
+  table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", resultHeading: "Заглавие на резултати",
 } as const;
 
 function showImage(source: Blob | string, alt: string): void {
@@ -33,6 +34,68 @@ function showImage(source: Blob | string, alt: string): void {
     dialog.remove();
   }, { once: true });
   dialog.showModal();
+}
+
+function externalLink(link: HTMLAnchorElement, href: string): void {
+  if (!safeLayoutLink(href)) return;
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+}
+
+const richTextTags = new Set([
+  "p", "div", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s", "del",
+  "sub", "sup", "mark", "span", "ul", "ol", "li", "dl", "dt", "dd", "blockquote", "pre", "code", "a",
+  "table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td",
+]);
+const omittedTags = new Set(["script", "style", "iframe", "object", "embed", "template", "svg", "math", "form", "noscript"]);
+
+function appendRichText(container: HTMLElement, html: string): void {
+  // Template content stays inert. Only reconstructed text and allowlisted elements reach the document.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const pending = Array.from(template.content.childNodes, node => ({ node, parent: container })).reverse();
+  while (pending.length) {
+    const { node, parent } = pending.pop()!;
+    if (node.nodeType === Node.TEXT_NODE) {
+      parent.append(document.createTextNode(node.textContent ?? ""));
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    const source = node as Element;
+    const tag = source.localName;
+    if (omittedTags.has(tag)) continue;
+    let destination = parent;
+    if (richTextTags.has(tag)) {
+      destination = document.createElement(tag);
+      if (destination instanceof HTMLAnchorElement) externalLink(destination, source.getAttribute("href") ?? "");
+      parent.append(destination);
+    }
+    for (let child = source.lastChild; child; child = child.previousSibling) pending.push({ node: child, parent: destination });
+  }
+}
+
+function renderTable(item: Extract<LayoutItem, { kind: "table" }>): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "calculator-layout-table";
+  const table = document.createElement("table");
+  if (item.caption) table.createCaption().textContent = item.caption;
+  if (item.headers) {
+    const header = table.createTHead().insertRow();
+    for (const text of item.headers) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = text;
+      header.append(cell);
+    }
+  }
+  const body = table.createTBody();
+  for (const data of item.rows) {
+    const row = body.insertRow();
+    for (const cell of data) row.insertCell().textContent = String(cell);
+  }
+  wrapper.append(table);
+  return wrapper;
 }
 
 export function layoutContent(
@@ -62,11 +125,21 @@ export function layoutContent(
     open.append(image);
     return open;
   }
+  if (item.kind === "table") return renderTable(item);
+  if (item.kind === "link") {
+    const link = document.createElement("a");
+    link.className = "calculator-layout-link";
+    link.textContent = item.text ?? item.label ?? "";
+    externalLink(link, item.href ?? item.url ?? "");
+    return link;
+  }
   const element = document.createElement(
-    item.kind === "section" ? "h4" : item.kind === "subtitle" ? "h5" : item.kind === "divider" ? "hr" : "p",
+    item.kind === "section" ? "h4" : item.kind === "subtitle" || item.kind === "resultHeading" ? "h5" :
+      item.kind === "divider" ? "hr" : item.kind === "richText" ? "div" : "p",
   );
   element.className = `calculator-layout-${item.kind}`;
   if ("text" in item) element.textContent = item.text;
+  if (item.kind === "richText") appendRichText(element, item.html);
   return element;
 }
 
@@ -107,18 +180,54 @@ export function editCalculatorLayout(
   picker.accept = "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp";
   picker.hidden = true;
   let reading = false;
+  let replacement: Extract<LayoutItem, { kind: "image" }> | undefined;
+  const tableDrafts = new WeakMap<LayoutItem, string>();
+  const formulaOptions = new Map<string, HTMLButtonElement>();
+
+  function editorField(label: string, value: string, change: (value: string) => void, multiline = false): HTMLElement {
+    const field = multiline ? document.createElement("textarea") : document.createElement("input");
+    field.setAttribute("aria-label", label);
+    field.placeholder = label;
+    field.value = value;
+    field.oninput = () => change(field.value);
+    return field;
+  }
 
   function render(focusIndex?: number, focusControl = "primary"): void {
     list.replaceChildren();
+    for (const [id, control] of formulaOptions) {
+      control.disabled = items.some(item => item.kind === "formula" && item.ref === id);
+    }
     for (const [index, item] of items.entries()) {
       const row = document.createElement("li");
       const title = document.createElement("strong");
       if (item.kind === "input") title.textContent = fields.get(item.ref) || "Число";
       else if (item.kind === "result") title.textContent = results.get(item.ref) || "Резултат";
-      else title.textContent = contentLabels[item.kind];
+      else if (item.kind === "formula") title.textContent = `Формула · ${item.ref}`;
+      else if (!("ref" in item)) title.textContent = contentLabels[item.kind];
       row.dataset.kind = item.kind;
       row.append(title);
-      if ("text" in item || item.kind === "image") {
+      if (item.kind === "richText") {
+        const field = editorField("HTML на форматирания текст", item.html, value => { item.html = value; }, true);
+        field.dataset.control = "primary";
+        row.append(field);
+      } else if (item.kind === "link") {
+        const caption = editorField("Текст на връзката", item.text ?? item.label ?? "", value => {
+          if (item.label !== undefined) item.label = value;
+          else item.text = value;
+        });
+        caption.dataset.control = "primary";
+        row.append(caption, editorField("Адрес на връзката", item.href ?? item.url ?? "", value => {
+          if (item.url !== undefined) item.url = value;
+          else item.href = value;
+        }));
+      } else if (item.kind === "table") {
+        const { headers, rows, caption } = item;
+        const field = editorField("Таблица (JSON)", tableDrafts.get(item) ?? JSON.stringify({ headers, rows, caption }, null, 2),
+          value => { tableDrafts.set(item, value); }, true);
+        field.dataset.control = "primary";
+        row.append(field);
+      } else if ("text" in item || item.kind === "image") {
         const field = item.kind === "text" ? document.createElement("textarea") : document.createElement("input");
         const image = item.kind === "image";
         field.setAttribute("aria-label", image ? "Описание на изображението" : title.textContent);
@@ -145,7 +254,12 @@ export function editCalculatorLayout(
         move.disabled = target < 0 || target >= items.length;
         controls.append(move);
       }
-      if (!("ref" in item)) controls.append(button("Премахни елемента", () => {
+      if (item.kind === "image") controls.append(button("Смени изображението", () => {
+        if (reading) return;
+        replacement = item;
+        picker.click();
+      }));
+      if (!("ref" in item) || item.kind === "formula") controls.append(button("Премахни елемента", () => {
         items.splice(index, 1);
         render(Math.min(index, items.length - 1));
       }, "×"));
@@ -160,15 +274,33 @@ export function editCalculatorLayout(
     }
   }
 
-  for (const kind of ["section", "subtitle", "text", "divider"] as const) {
-    options.append(button(contentLabels[kind], () => {
-      items.push(kind === "divider" ? { kind } : { kind, text: "" });
-      add.open = false;
-      render(items.length - 1);
-    }));
+  function addItem(item: LayoutItem): void {
+    items.push(item);
+    add.open = false;
+    render(items.length - 1);
   }
-  options.append(button(contentLabels.image, () => { if (!reading) picker.click(); }));
+  for (const kind of ["section", "subtitle", "text", "resultHeading"] as const) {
+    options.append(button(contentLabels[kind], () => addItem({ kind, text: "" })));
+  }
+  options.append(
+    button(contentLabels.richText, () => addItem({ kind: "richText", html: "<p></p>" })),
+    button(contentLabels.table, () => addItem({ kind: "table", headers: ["Колона"], rows: [[""]] })),
+    button(contentLabels.link, () => addItem({ kind: "link", text: "", href: "" })),
+    button(contentLabels.divider, () => addItem({ kind: "divider" })),
+    button(contentLabels.image, () => {
+      if (reading) return;
+      replacement = undefined;
+      picker.click();
+    }),
+  );
+  for (const { id } of definition.formulas) {
+    const option = button(`Добави формула · ${id}`, () => addItem({ kind: "formula", ref: id }));
+    formulaOptions.set(id, option);
+    options.append(option);
+  }
   picker.onchange = async () => {
+    const target = replacement;
+    replacement = undefined;
     const file = picker.files?.[0];
     picker.value = "";
     if (!file) return;
@@ -179,9 +311,13 @@ export function editCalculatorLayout(
       if (!root.isConnected) return;
       const assetId = crypto.randomUUID();
       images.set(assetId, blob);
-      items.push({ kind: "image", assetId, alt: "" });
-      add.open = false;
-      render(items.length - 1);
+      if (!target) addItem({ kind: "image", assetId, alt: "" });
+      else {
+        const index = items.indexOf(target);
+        if (index < 0) return;
+        items[index] = { kind: "image", assetId, alt: target.alt };
+        render(index);
+      }
     } catch (error) { report(error); }
     finally { reading = false; }
   };
@@ -192,7 +328,15 @@ export function editCalculatorLayout(
     element: root,
     get items() {
       if (reading) throw new CalculatorError("Изчакайте обработката на изображението.");
-      return items;
+      return items.map(item => {
+        const draft = tableDrafts.get(item);
+        if (draft === undefined) return item;
+        try {
+          const value = JSON.parse(draft);
+          if (!value || Array.isArray(value) || typeof value !== "object" || Object.hasOwn(value, "kind")) throw new Error();
+          return { ...value, kind: "table" };
+        } catch { throw new CalculatorError("Таблица: въведете JSON обект с rows и по избор headers и caption."); }
+      });
     },
   };
 }

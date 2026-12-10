@@ -248,6 +248,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       return { parameter, read, input };
     });
     const resultElements = new Map<string, { line: Text; expression: HTMLElement }>();
+    const formulaElements = new Map<string, { expression: HTMLElement; value: HTMLOutputElement }>();
     const session = new CalculatorSession(definition);
     const outputs = new Map(calculatorOutputs(definition).map(result => [result.id, result.ref]));
     const expressions = new Map(definition.formulas.map(formula => [formula.id, formula.expression]));
@@ -284,6 +285,14 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         result.className = "calculator-inline-result";
         result.setAttribute("aria-live", "polite");
         form.append(result);
+      } else if (item.kind === "formula") {
+        const row = document.createElement("p");
+        row.className = "calculator-layout-formula";
+        const expression = document.createElement("span");
+        const value = document.createElement("output");
+        formulaElements.set(item.ref, { expression, value });
+        row.append(expression, value);
+        form.append(row);
       } else if (!("ref" in item)) {
         form.append(layoutContent(item, images, true));
       }
@@ -309,21 +318,31 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         }
       }
       const { entries, unavailable } = calculatorResultState(definition, values, session);
+      const numberFormat = new Intl.NumberFormat("bg", { maximumSignificantDigits: 12 });
+      function format(key: string): string {
+        const outcome = session.outcome(key);
+        const caption = captions.get(key);
+        const number = "value" in outcome ? numberFormat.format(outcome.value) : "—";
+        return caption ? `${caption} [${number}]` : number;
+      }
+      let formulaError: string | undefined;
+      for (const [ref, { expression, value }] of formulaElements) {
+        const outcome = session.outcome(ref);
+        const text = `${ref} = ${expressionText(expressions.get(ref)!, format)}`;
+        const computed = "value" in outcome ? numberFormat.format(outcome.value) : "—";
+        if (expression.textContent !== text) expression.textContent = text;
+        if (value.value !== computed) value.value = computed;
+        if ("error" in outcome) formulaError ??= outcome.error;
+      }
       for (const [id, { line, expression }] of resultElements) {
         const text = entries.get(id) ?? "";
         if (line.data !== text) line.data = text;
         if (expression.hidden) continue;
         const ref = outputs.get(id)!;
-        const format = (key: string) => {
-          const value = session.outcome(key);
-          const caption = captions.get(key);
-          const number = "value" in value ? String(value.value).replace(".", ",") : "—";
-          return caption ? `${caption} [${number}]` : number;
-        };
         const expanded = expressions.get(ref);
         expression.textContent = expanded === undefined ? format(ref) : expressionText(expanded, format);
       }
-      const message = fieldError ?? unavailable.values().next().value;
+      const message = fieldError ?? formulaError ?? unavailable.values().next().value;
       error.hidden = !message;
       error.textContent = message ?? "";
       const ids = definition.layout === undefined ? entries.keys() : resultElements.keys();

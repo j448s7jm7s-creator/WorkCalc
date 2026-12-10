@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { arrangeCalculator } from "../dist/calculator-layout.js";
 import { calculatorResultEntries } from "../dist/calculator-display.js";
@@ -23,6 +24,11 @@ const layout = [
   { kind: "section", text: "Насрещник на страницата" },
   { kind: "input", ref: "shared" },
   { kind: "text", text: "37 мм от предния кант." },
+  { kind: "richText", html: "<p><strong>Внимание</strong>: монтаж.</p>" },
+  { kind: "table", headers: ["Детайл", "Размер"], rows: [["Панел", 16]], caption: "Размери" },
+  { kind: "link", label: "Каталог", url: "https://example.test/technical" },
+  { kind: "formula", ref: "width" },
+  { kind: "resultHeading", text: "Резултати" },
   { kind: "result", ref: "widthOut" },
   { kind: "divider" },
   { kind: "subtitle", text: "Позициониране" },
@@ -48,13 +54,18 @@ test("formula edits retain placement and missing inputs/results are appended exa
     results: [{ ...definition.results[0], hidden: true }, definition.results[1], { id: "depthOut", ref: "depth", label: "Дълбочина" }],
   };
   const draft = arrangeCalculator(edited, layout);
-  assert.deepEqual(draft.filter(item => "ref" in item).map(item => item.ref), ["shared", "heightOut", "depthOut", "extra"]);
+  assert.deepEqual(draft.filter(item => item.kind === "input" || item.kind === "result").map(item => item.ref), ["shared", "heightOut", "depthOut", "extra"]);
   assert.equal(arrangeCalculator(definition, []).length, 4);
   validateCalculator({ ...edited, layout: draft });
 });
 test("layout rejects unknown/duplicate placements, HTML image URLs and oversized payloads", () => {
   for (const invalid of [
     [{ kind: "input", ref: "missing" }], [layout[1], layout[1]],
+    [{ kind: "formula", ref: "missing" }], [{ kind: "resultHeading", text: " " }],
+    [{ kind: "link", text: "Активен URL", href: "javascript:void(0)" }],
+    [{ kind: "link", label: "Връзка", url: "https://example.test@example.org" }],
+    [{ kind: "table", headers: ["A"], rows: [[1, 2]] }],
+    [{ kind: "richText", html: false }],
     [{ kind: "image", data: "https://example.com/image.png", alt: "" }],
     [{ kind: "image", data: png.replace("image/png", "image/svg+xml"), alt: "" }],
     [{ kind: "image", data: "data:image/png;base64," + "AAAA".repeat(90000), alt: "" }],
@@ -87,4 +98,11 @@ test("automatic groups keep independent inputs with the same caption and place s
   assert.deepEqual(arrangeCalculator({ ...calculator, layout: expected }), expected);
   assert.deepEqual(automaticCalculatorLayout({ ...calculator, results: [{ ...calculator.results[0], hidden: true }] }),
     [expected[4], expected[0], expected[1], expected[5], expected[6]]);
+});
+
+
+test("the public schema declares every implemented layout kind", async () => {
+  const schema = JSON.parse(await readFile(new URL("../dist/formats/calculator-v1.schema.json", import.meta.url), "utf8"));
+  const kinds = schema.$defs.layoutItem.oneOf.map(branch => branch.properties.kind.const);
+  assert.deepEqual(new Set(kinds), new Set(layout.map(item => item.kind)));
 });

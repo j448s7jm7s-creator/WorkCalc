@@ -59,7 +59,7 @@ test(`въвеждане и надеждност на калкулатора в 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.WORKCALC_LIVE_URL || `http://127.0.0.1:${server.address().port}/`);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
-    assert.equal(await page.locator("#app-version").textContent(), "2.0.1");
+    assert.equal(await page.locator("#app-version").textContent(), "2.0.2");
     await page.evaluate(async definition => {
       const storage = await import("./storage.js");
       const db = await storage.openLibrary();
@@ -234,6 +234,19 @@ test(`въвеждане и надеждност на калкулатора в 
       format: "shopdraw-calculators", version: 1,
       calculators: [{
         ...model, name: "Интерактивен технически документ",
+        layout: [
+          { kind: "section", text: "Размери на детайлите" },
+          { kind: "subtitle", text: "Данни за разкрой" },
+          { kind: "text", text: "Размерите са в милиметри." },
+          { kind: "richText", html: '<p><strong>Важна бележка</strong> <a href="javascript:void(0)">опасна връзка</a></p><img src="https://invalid.test/image" onerror="document.body.dataset.executed = true"><script>document.body.dataset.executed = true</script>' },
+          { kind: "table", headers: ["Панел", "Дебелина"], rows: [["Страница", 18]], caption: "Материали" },
+          { kind: "link", label: "Технически каталог", url: "https://example.test/catalog" },
+          { kind: "divider" }, ...(binaryFixture ? [drawing] : []),
+          { kind: "input", ref: "n" },
+          { kind: "formula", ref: "width" },
+          { kind: "resultHeading", text: "Резултати за разкрой" },
+          { kind: "result", ref: "r1" },
+        ],
         parameters: model.parameters.map(parameter => parameter.id === "n"
           ? { ...parameter, choices: [1, 2], choiceLabels: ["Един детайл", "Два детайла"] } : parameter),
       }],
@@ -253,7 +266,20 @@ test(`въвеждане и надеждност на калкулатора в 
     await dialog.getByRole("button", { name: "Преглед и тест" }).click();
     const choices = dialog.getByRole("combobox", { name: "Брой" });
     assert.deepEqual(await choices.locator("option").allTextContents(), ["Един детайл", "Два детайла"]);
+    await dialog.getByRole("heading", { name: "Размери на детайлите" }).waitFor();
+    await dialog.getByRole("heading", { name: "Данни за разкрой" }).waitFor();
+    await dialog.getByText("Размерите са в милиметри.").waitFor();
+    await dialog.locator(".calculator-layout-richText strong").getByText("Важна бележка").waitFor();
+    assert.equal(await dialog.locator(".calculator-layout-richText a").getAttribute("href"), null);
+    assert.equal(await dialog.locator(".calculator-layout-richText img, .calculator-layout-richText script").count(), 0);
+    assert.equal(await page.locator("body").getAttribute("data-executed"), null);
+    await dialog.getByRole("table", { name: "Материали" }).getByRole("cell", { name: "18" }).waitFor();
+    assert.equal(await dialog.getByRole("link", { name: "Технически каталог" }).getAttribute("href"), "https://example.test/catalog");
+    await dialog.locator("hr.calculator-layout-divider").waitFor();
+    if (binaryFixture) await dialog.getByRole("img", { name: drawing.alt }).waitFor();
+    await dialog.getByRole("heading", { name: "Резултати за разкрой" }).waitFor();
     await choices.selectOption("1");
+    assert.equal(await dialog.locator(".calculator-layout-formula output").textContent(), "1714");
     await dialog.getByText("Един брой: 1714", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "Потвърди запис" }).click();
     await page.getByRole("button", { name: importDocument.calculators[0].name, exact: true }).waitFor();
@@ -277,6 +303,58 @@ test(`въвеждане и надеждност на калкулатора в 
     assert.equal(imports.length, 2);
     assert.equal(await page.locator("#folder-title").textContent(), folder.name);
 
+    const imported = page.getByRole("button", { name: importDocument.calculators[0].name, exact: true });
+    await imported.click();
+    await dialog.getByLabel("Още действия", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Редактирай структурата" }).click();
+    await dialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    const row = kind => dialog.locator(`[data-kind="${kind}"]`).first();
+    await row("section").getByRole("textbox").fill("Редактирани размери");
+    await row("subtitle").getByRole("textbox").fill("Редактиран разкрой");
+    await row("text").getByRole("textbox").fill("Редактирано пояснение.");
+    await row("richText").getByRole("textbox").fill("<p><em>Редактирана бележка</em></p>");
+    await row("table").getByRole("textbox").fill(JSON.stringify({ headers: ["Панел", "Дебелина"], rows: [["Страница", 16]], caption: "Материали" }));
+    await row("link").getByRole("textbox", { name: "Текст на връзката" }).fill("Нов каталог");
+    await row("link").getByRole("textbox", { name: "Адрес на връзката" }).fill("https://example.test/new");
+    if (binaryFixture) await row("image").getByRole("textbox").fill("Редактирана схема");
+    await row("resultHeading").getByRole("textbox").fill("Редактирани резултати");
+    for (const kind of ["divider", "input", "formula", "result"]) {
+      await row(kind).getByRole("button", { name: "Нагоре", exact: true }).click();
+    }
+    const editedLayout = await dialog.locator(".calculator-layout-editor li").evaluateAll(rows => rows.map(row => row.dataset.kind));
+    await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    await dialog.getByRole("heading", { name: "Редактирани размери" }).waitFor();
+    await dialog.getByLabel("Още действия", { exact: true }).click();
+    const jsonFile = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Експортирай JSON", exact: true }).click();
+    const exported = JSON.parse(await readFile(await (await jsonFile).path(), "utf8")).calculators[0];
+    assert.deepEqual(exported.layout.map(item => item.kind), editedLayout);
+    assert.deepEqual(exported.layout.find(item => item.kind === "link"),
+      { kind: "link", label: "Нов каталог", url: "https://example.test/new" });
+    if (binaryFixture) assert.deepEqual(exported.layout.find(item => item.kind === "image"), { ...drawing, alt: "Редактирана схема" });
+
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    assert.equal((await page.reload()).fromServiceWorker(), true);
+    for (const name of ["Проекти", "Чертежи", importDocument.calculators[0].name]) {
+      await page.getByRole("button", { name, exact: true }).click();
+    }
+    await dialog.getByRole("heading", { name: "Редактирани размери" }).waitFor();
+    await dialog.getByRole("heading", { name: "Редактиран разкрой" }).waitFor();
+    await dialog.getByText("Редактирано пояснение.").waitFor();
+    await dialog.locator(".calculator-layout-richText em").getByText("Редактирана бележка").waitFor();
+    await dialog.getByRole("table", { name: "Материали" }).getByRole("cell", { name: "16" }).waitFor();
+    await dialog.getByRole("link", { name: "Нов каталог" }).waitFor();
+    await dialog.locator("hr.calculator-layout-divider").waitFor();
+    if (binaryFixture) {
+      const image = dialog.getByRole("img", { name: "Редактирана схема" });
+      await image.waitFor();
+      assert.equal(await image.evaluate(image => image.decode().then(() => image.naturalWidth)), 1);
+    }
+    await dialog.getByRole("heading", { name: "Редактирани резултати" }).waitFor();
+    await dialog.getByRole("combobox", { name: "Брой" }).selectOption("1");
+    assert.equal(await dialog.locator(".calculator-layout-formula output").textContent(), "1714");
+    await dialog.getByText("Един брой: 1714", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
 
   } finally { await browser.close(); }
