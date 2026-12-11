@@ -1,3 +1,4 @@
+import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle } from "./document-style-ui.js";
 import { readLibraryTags } from "./storage.js";
 import { tagKey } from "./library-tags.js";
@@ -169,6 +170,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
     }
     const fieldElements = new Map<string, HTMLElement>();
+    const setLinkedText = new Map<string, (value?: number) => void>();
+    const setLinkedLock = new Map<string, (locked: boolean, pending: boolean) => void>();
+    const groupErrors = new Map<string, string>();
     const fields = inputs.map(parameter => {
       const label = document.createElement("label");
       const caption = displayCaption(parameter.label, parameter.abbreviation);
@@ -197,14 +201,31 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         ? String(parameter.default).replace(".", ",") : String(parameter.default);
       const read = () => parseDecimal(input.value);
       let previousText = input.value;
+      const group = linkedGroup(definition, parameter.id);
+      if (group) setLinkedText.set(parameter.id, value => {
+        input.value = previousText = value === undefined ? "" : String(value).replace(".", ",");
+      });
       function changed(): void {
         if (input.value === previousText) return;
         previousText = input.value;
         const value = read();
         // Validate the edited field separately so one draft cannot block another write.
         let patch: Map<string, number> | undefined;
-        try { patch = new Map([[parameter.id, checkedInput(parameter, value)]]); }
-        catch { /* Leave the last valid value on disk. */ }
+        try {
+          const checked = checkedInput(parameter, value);
+          if (group) {
+            for (const [id, next] of linkedValues(definition, group, parameter.id, checked)) {
+              if (id !== parameter.id) setLinkedText.get(id)!(next);
+            }
+            groupErrors.delete(group.base);
+          }
+          patch = new Map([[parameter.id, checked]]);
+        } catch (error) {
+          if (group) {
+            groupErrors.set(group.base, (error as Error).message);
+            for (const id of linkedFields(group)) if (id !== parameter.id) setLinkedText.get(id)!();
+          }
+        }
         void onValue?.(patch);
         evaluate();
       }
@@ -238,12 +259,24 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           let value: number;
           try { value = checkedInput(parameter, read()); }
           catch { return; }
+          if (group) {
+            const ids = linkedFields(group);
+            for (const id of ids) setLinkedLock.get(id)!(next || locked, true);
+            const saved = await onLock(parameter.id, next, value);
+            for (const id of ids) setLinkedLock.get(id)!(saved ? next : !next, false);
+            return;
+          }
           lock.button.disabled = true;
           if (next) lock.set(true);
           const saved = await onLock(parameter.id, next, value);
           if (saved) locked = next;
           lock.set(locked);
           lock.button.disabled = false;
+        });
+        if (group) setLinkedLock.set(parameter.id, (next, pending) => {
+          locked = next;
+          lock.set(next);
+          lock.button.disabled = pending;
         });
         row.append(label, lock.button);
         if (definition.layout !== undefined) {
@@ -322,9 +355,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
 
     function evaluate(): void {
       const values = new Map<string, number>();
-      let fieldError: string | undefined;
+      let fieldError = groupErrors.values().next().value as string | undefined;
       for (const { parameter, input, read } of fields) {
         try {
+          const group = linkedGroup(definition, parameter.id);
+          if (group && groupErrors.has(group.base)) throw new CalculatorError(groupErrors.get(group.base)!);
           values.set(parameter.id, checkedInput(parameter, read()));
           input.removeAttribute("aria-invalid");
         } catch (cause) {

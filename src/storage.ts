@@ -1,3 +1,4 @@
+import { linkedFields, linkedGroup } from "./linked-inputs.js";
 import { assignImportedTags, attachPresentation, emptyTags, presentationKey, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
 import { libraryDatabaseName } from "./runtime-config.js";
@@ -595,6 +596,10 @@ export function updateCalculatorValues(
       try {
         const record = request.result as SavedCalculator | undefined;
         if (!record) throw new CalculatorError("Калкулаторът не е намерен.");
+        for (const [fieldId, locked] of [...lockChanges]) {
+          const group = linkedGroup(record.definition, fieldId);
+          if (group) for (const key of linkedFields(group)) lockChanges.set(key, locked);
+        }
         for (const field of [...record.definition.parameters, ...record.definition.constants]) {
           if (field.locked && lockChanges.get(field.id) !== false) changes.delete(field.id);
         }

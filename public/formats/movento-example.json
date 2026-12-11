@@ -1,0 +1,29 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [{
+    "name": "Разкрой на чекмедже — MOVENTO",
+    "description": "Пример за свързани височини с предоставените отмествания 14 и 36 мм.",
+    "parameters": [
+      { "id": "front", "label": "Височина на предна царга", "unit": "мм", "default": 100, "min": 0 },
+      { "id": "side", "label": "Височина на странична царга", "unit": "мм", "default": 114, "min": 0 },
+      { "id": "total", "label": "Обща височина на чекмеджето", "unit": "мм", "default": 136, "min": 0 }
+    ],
+    "constants": [],
+    "tables": [],
+    "linkedInputs": [{ "base": "front", "offsets": { "side": 14, "total": 36 } }],
+    "formulas": [],
+    "results": [
+      { "id": "front_cut", "label": "Предна царга", "ref": "front", "unit": "мм" },
+      { "id": "side_cut", "label": "Странична царга", "ref": "side", "unit": "мм" }
+    ],
+    "layout": [
+      { "kind": "result", "ref": "front_cut" },
+      { "kind": "result", "ref": "side_cut" },
+      { "kind": "section", "text": "Височина на чекмеджето" },
+      { "kind": "input", "ref": "front" },
+      { "kind": "input", "ref": "side" },
+      { "kind": "input", "ref": "total" }
+    ]
+  }]
+}

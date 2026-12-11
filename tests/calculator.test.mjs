@@ -92,5 +92,5 @@ test("versioned public schema is present in the static build", async () => {
   assert.equal(schema.properties.version.const, 1);
   assert.equal(schema.properties.format.const, "shopdraw-calculators");
   assert.deepEqual(Object.keys(schema.$defs.calculator.properties),
-    ["name", "parameters", "constants", "tables", "formulas", "results", "description", "layout", "tags"]);
+    ["name", "parameters", "constants", "tables", "formulas", "results", "description", "layout", "tags", "linkedInputs"]);
 });

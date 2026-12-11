@@ -1,3 +1,5 @@
+import { expandLinkedValues, validateLinkedInputs } from "./linked-inputs.js";
+import type { LinkedInputs } from "./linked-inputs.js";
 import { validDocumentStyle } from "./document-style.js";
 import type { DocumentStyle } from "./document-style.js";
 import { validTag, tagKey } from "./library-tags.js";
@@ -20,6 +22,7 @@ export type CalculatorResult = Label & { labelStyle?: DocumentStyle; valueStyle?
 export type Calculator = {
   name: string;
   tags?: Tag[];
+  linkedInputs?: LinkedInputs[];
   description?: string;
   parameters: Parameter[];
   constants: { id: string; value: number; locked?: boolean }[];
@@ -58,7 +61,7 @@ function label(record: Record<string, unknown>, path: string): void {
 }
 
 export function validateCalculator(value: unknown): Calculator {
-  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description", "layout", "tags"]);
+  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description", "layout", "tags", "linkedInputs"]);
   const title = text(shape.name, "name");
   if (Object.hasOwn(shape, "tags")) {
     const tags = array(shape.tags, "tags", 0, 100);
@@ -200,6 +203,7 @@ export function validateCalculator(value: unknown): Calculator {
     }
   }
   const calculator = value as Calculator;
+  validateLinkedInputs(calculator);
   if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
   // A numeric value can be stored even when a formula is outside its domain.
   // Reject calculation errors that cannot depend on an editable value.
@@ -280,6 +284,7 @@ export function encodeCalculators(calculators: Calculator[]): string {
 }
 
 export function withCalculatorValues(calculator: Calculator, values: ReadonlyMap<string, number>): Calculator {
+  values = expandLinkedValues(calculator, values);
   const definition: Calculator = {
     ...calculator,
     parameters: calculator.parameters.map(row => ({ ...row, default: values.get(row.id) ?? row.default })),

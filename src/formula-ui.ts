@@ -1,3 +1,5 @@
+import { CalculatorError } from "./calculator-input.js";
+import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
 import { calculatorLock } from "./calculator-lock.js";
 import { CalculatorSession } from "./calculator-session.js";
@@ -72,7 +74,95 @@ export function formulaEditor(
   name.className = "formula-name";
   const sheets = document.createElement("div");
   sheets.className = "formula-sheets";
-  root.append(name, sheets);
+  const links = document.createElement("details");
+  const linkTitle = document.createElement("summary");
+  linkTitle.textContent = "Свързани числови полета";
+  const linkControls = document.createElement("div");
+  links.append(linkTitle, linkControls);
+  root.append(name, links, sheets);
+
+  function changeLinked(id: string, value: number, source: HTMLInputElement): boolean {
+    const group = linkedGroup(draft, id);
+    if (!group) return false;
+    let values: Map<string, number>;
+    try { values = linkedValues(draft, group, id, value); }
+    catch {
+      values = new Map(linkedFields(group).map(key => [key, NaN]));
+    }
+    for (const [key, next] of values) {
+      parameter(key)!.default = next;
+      session.setInput(key, next);
+      const text = key === id ? source.value : Number.isFinite(next) ? String(next).replace(".", ",") : "";
+      typed.set(key, text);
+      root.querySelectorAll<HTMLInputElement>(`[data-field-value="${key}"]`).forEach(control => {
+        if (control !== source) control.value = text;
+      });
+    }
+    updateResults();
+    return true;
+  }
+
+  function changeLinkedLock(id: string, locked: boolean): boolean {
+    const group = linkedGroup(draft, id);
+    if (!group) return false;
+    for (const key of linkedFields(group)) {
+      if (locked) parameter(key)!.locked = true;
+      else delete parameter(key)!.locked;
+    }
+    render();
+    return true;
+  }
+
+  function renderLinkedGroups(): void {
+    linkControls.replaceChildren();
+    for (const group of draft.linkedInputs ?? []) {
+      const row = document.createElement("p");
+      row.append(linkedFields(group).map(id => parameter(id)?.label ?? id).join(" · "));
+      row.append(button("Разкачи", () => {
+        draft.linkedInputs = draft.linkedInputs?.filter(item => item !== group);
+        render();
+      }));
+      linkControls.append(row);
+    }
+    const available = draft.parameters.filter(field => !field.choices && !linkedGroup(draft, field.id));
+    if (available.length < 2) return;
+    const base = document.createElement("select");
+    base.setAttribute("aria-label", "Основно поле");
+    for (const field of available) base.add(new Option(field.label, field.id));
+    const members = document.createElement("div");
+    function chooseMembers(): void {
+      members.replaceChildren();
+      for (const field of available.filter(item => item.id !== base.value)) {
+        const label = document.createElement("label");
+        const offset = input(`Отместване · ${field.label}`, "", true);
+        offset.placeholder = "Отместване в мм или друга мерна единица";
+        offset.dataset.linkOffset = field.id;
+        label.append(field.label, offset);
+        members.append(label);
+      }
+    }
+    base.onchange = chooseMembers;
+    chooseMembers();
+    linkControls.append(base, members, button("Свържи полетата", () => {
+      const offsets = Object.fromEntries([...members.querySelectorAll<HTMLInputElement>("[data-link-offset]")]
+        .filter(control => control.value.trim()).map(control => [control.dataset.linkOffset!, parseDecimal(control.value)]));
+      if (!Object.keys(offsets).length) return;
+      const group = { base: base.value, offsets };
+      const main = parameter(base.value)!;
+      try {
+        const values = linkedValues(draft, group, main.id, main.default);
+        for (const [id, value] of values) {
+          const field = parameter(id)!;
+          field.default = value;
+          if (main.locked) field.locked = true;
+          else delete field.locked;
+          typed.delete(id);
+        }
+        (draft.linkedInputs ??= []).push(group);
+        render();
+      } catch (error) { report(error); }
+    }));
+  }
 
   function resultName(row: FormulaRow): string {
     return row.result ? resultDescription(row.result.label) : "";
@@ -87,7 +177,7 @@ export function formulaEditor(
   }
   function build(): Calculator {
     const used = new Set(rows.flatMap(row => [...formulaReferences(row.tokens)]));
-    const parameters = draft.parameters.filter(field => !added.has(field.id) || used.has(field.id));
+    const parameters = draft.parameters.filter(field => !added.has(field.id) || used.has(field.id) || !!linkedGroup(draft, field.id));
     return applyFormulaRows({ ...draft, parameters, name: name.value.trim() || defaultName }, rows, reordered);
   }
 
@@ -130,7 +220,7 @@ export function formulaEditor(
 
   function renderOtherFields(): void {
     const shown = new Set(rows.flatMap(row => row.tokens.flatMap(token => tokenRef(token) ?? [])));
-    const fields = [...draft.parameters.filter(field => !added.has(field.id)), ...draft.constants]
+    const fields = [...draft.parameters.filter(field => !added.has(field.id) || !!linkedGroup(draft, field.id)), ...draft.constants]
       .filter(field => !shown.has(field.id));
     otherFields.hidden = !fields.length;
     otherRows.replaceChildren();
@@ -145,7 +235,9 @@ export function formulaEditor(
         if ("label" in field) field.label = label.value.trim() || "Число";
       };
       if (!("label" in field)) label.readOnly = true;
+      number.dataset.fieldValue = field.id;
       number.oninput = () => {
+        if (changeLinked(field.id, parseDecimal(number.value), number)) return;
         typed.set(field.id, number.value);
         const value = parseDecimal(number.value);
         if ("default" in field) field.default = value;
@@ -154,12 +246,14 @@ export function formulaEditor(
         updateResults();
       };
       const lock = calculatorLock(number, caption, field.locked === true, locked => {
+        if (changeLinkedLock(field.id, locked)) return;
         if (locked) field.locked = true;
         else delete field.locked;
         lock.set(locked);
       });
       const remove = button("×", () => {
         try {
+          if (linkedGroup(draft, field.id)) throw new CalculatorError("Първо разкачете полетата от групата.");
           assertUnused(rows, field.id);
           draft.parameters = draft.parameters.filter(item => item.id !== field.id);
           draft.constants = draft.constants.filter(item => item.id !== field.id);
@@ -305,6 +399,7 @@ export function formulaEditor(
               };
               number.oninput = () => {
                 const value = parseDecimal(number.value);
+                if (id && changeLinked(id, value, number)) return;
                 const currentField = parameter(id);
                 const currentConstant = draft.constants.find(item => item.id === id);
                 if (currentField) currentField.default = value;
@@ -328,6 +423,7 @@ export function formulaEditor(
                 else refreshStructure();
               };
               const lock = calculatorLock(number, `число ${tokenIndex + 1}`, (field ?? constant)?.locked === true, locked => {
+                if (id && changeLinkedLock(id, locked)) return;
                 const current = parameter(id) ?? draft.constants.find(item => item.id === id);
                 if (current) {
                   if (locked) current.locked = true;
@@ -478,6 +574,7 @@ export function formulaEditor(
     sheets.append(button("Добави формула", () => { newRow(); render(); }, "Добави формула"));
     refreshStructure();
     renderOtherFields();
+    renderLinkedGroups();
   }
   render();
   return { element: root, build };

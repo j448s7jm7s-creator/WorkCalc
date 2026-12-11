@@ -1,6 +1,6 @@
 {
   "name": "workcalc",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "mathjs": "15.3.0"
+    "mathjs": "15.3.0",
+    "decimal.js": "10.6.0"
   },
   "devDependencies": {
     "esbuild": "0.27.2"

@@ -1,3 +1,6 @@
+import Decimal from "decimal.js";
+
+const OffsetDecimal = Decimal.clone({ precision: 40 });
 import { abs, add, divide, multiply, pow, sqrt, subtract } from "mathjs/number";
 
 // WorkCalc v1 uses JavaScript remainder, negative half ties towards +∞,
@@ -15,3 +18,8 @@ export const comparisons = new Map<string, (a: number, b: number) => boolean>([
   ["eq", (a, b) => a === b], ["ne", (a, b) => a !== b], ["lt", (a, b) => a < b],
   ["lte", (a, b) => a <= b], ["gt", (a, b) => a > b], ["gte", (a, b) => a >= b],
 ]);
+
+// Add decimal offsets before rounding once to the number used by the graph.
+export function shiftDecimal(value: number, offset: number): number {
+  return new OffsetDecimal(value).plus(offset).toNumber();
+}
