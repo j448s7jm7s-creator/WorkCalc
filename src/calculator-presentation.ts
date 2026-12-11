@@ -1,3 +1,4 @@
+import { resultReferences } from "./calculator.js";
 import { calculatorOutputs } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import type { Calculator } from "./calculator.js";
@@ -21,7 +22,7 @@ export function automaticCalculatorLayout(calculator: Calculator): LayoutItem[] 
     const group = outputs.filter(result => result.ref === ref);
     if (!group.length) continue;
     if (items.length) items.push({ kind: "divider" });
-    placeInputs(ref);
+    group.flatMap(resultReferences).forEach(placeInputs);
     for (const result of group) items.push({ kind: "result", ref: result.id });
   }
   // Imported definitions may have inputs that do not feed a visible result.

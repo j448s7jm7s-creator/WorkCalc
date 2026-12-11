@@ -1,6 +1,5 @@
 import { calculatorOutputs } from "./calculator-layout.js";
 import { CalculatorSession } from "./calculator-session.js";
-import { calculateOutcomes } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 
 const decimal = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][+-]?\d+)?$/u;
@@ -39,14 +38,39 @@ export function visibleResultLines(definition: Calculator, values: readonly numb
 
 export function calculatorResultState(calculator: Calculator, inputs?: ReadonlyMap<string, number>, session?: CalculatorSession) {
   const definition = { ...calculator, results: calculatorOutputs(calculator) };
-  if (session && inputs) for (const [id, value] of inputs) session.setInput(id, value);
-  const outcomes = session ? definition.results.map(({ ref }) => session.outcome(ref)) : calculateOutcomes(definition, inputs);
+  const active = session ?? new CalculatorSession(definition);
+  if (inputs) for (const [id, value] of inputs) active.setInput(id, value);
+  const outcomes = definition.results.map(({ ref }) => active.outcome(ref));
   const values = outcomes.map(outcome => "value" in outcome ? outcome.value : NaN);
   const unavailable = new Map(definition.results.flatMap(({ id, hidden }, index) => {
     const outcome = outcomes[index];
     return !hidden && "error" in outcome ? [[id, outcome.error] as const] : [];
   }));
-  const display = visibleResults(definition, values);
+  const byId = new Map(definition.results.map(row => [row.id, row]));
+  const display = visibleResults(definition, values).map(row => {
+    const { ref, combined, unit, decimals } = byId.get(row.id)!;
+    if (!combined) return { ...row, note: "" };
+    const numberFormat = new Intl.NumberFormat("bg", decimals === undefined ? { maximumSignificantDigits: 12 } :
+      { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    function read(key: string): number | undefined {
+      const outcome = active.outcome(key);
+      if ("value" in outcome) return outcome.value;
+      unavailable.set(row.id, outcome.error);
+      return undefined;
+    }
+    const numbers = [ref, ...combined.parts].map(read);
+    const quantity = typeof combined.quantity === "object" ? read(combined.quantity.ref) : combined.quantity;
+    if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 0)) {
+      unavailable.set(row.id, "Количеството трябва да е цяло неотрицателно число.");
+    }
+    const condition = combined.note?.when;
+    const note = combined.note && (!condition || read(condition.ref) === condition.equals) ? combined.note.text : "";
+    const value = unavailable.has(row.id) ? "—" :
+      numbers.map(value => numberFormat.format(value!)).join(combined.separator) + (unit ? ` ${unit}` : "") +
+      (quantity === undefined ? "" : ` — ${quantity} бр.`);
+    return { ...row, value, note: unavailable.has(row.id) ? "" : note,
+      line: `${row.caption}: ${value}${!unavailable.has(row.id) && note ? ` · ${note}` : ""}` };
+  });
   return {
     entries: new Map(display.map(({ id, line }) => [id, line])),
     display: new Map(display.map(row => [row.id, row])),

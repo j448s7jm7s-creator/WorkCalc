@@ -570,3 +570,14 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 #library-tags label, #entry-dialog fieldset label { display: flex; gap: .45rem; align-items: center; }
 #entry-dialog input[type="checkbox"] { width: auto; min-height: 0; }
 #entry-dialog fieldset { display: grid; gap: .25rem; margin-block: .4rem; min-width: 0; }
+
+.calculator-combined-result {
+  display: grid;
+  gap: .2rem;
+  overflow-wrap: anywhere;
+}
+.calculator-combined-result > span:first-child { font-size: .9rem; }
+.calculator-combined-result .combined-result-note { font-size: .9rem; font-weight: normal; }
+.calculator-combined-result .combined-result-note:empty { display: none; }
+.combined-editor { display: grid; gap: .4rem; margin-block: .4rem; }
+.combined-editor select, .combined-editor input { min-width: 0; max-width: 100%; }

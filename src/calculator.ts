@@ -18,7 +18,19 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
 export type Parameter = Label & { style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
-export type CalculatorResult = Label & { labelStyle?: DocumentStyle; valueStyle?: DocumentStyle; ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
+export type CombinedResult = {
+  parts: string[];
+  separator: string;
+  quantity?: number | { ref: string };
+  note?: { text: string; when?: { ref: string; equals: number } };
+};
+export type CalculatorResult = Label & { combined?: CombinedResult; labelStyle?: DocumentStyle; valueStyle?: DocumentStyle; ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
+export function resultReferences({ ref, combined }: CalculatorResult): string[] {
+  return [ref, ...(combined?.parts ?? []),
+    ...(typeof combined?.quantity === "object" ? [combined.quantity.ref] : []),
+    ...(combined?.note?.when ? [combined.note.when.ref] : [])];
+}
+
 export type Calculator = {
   name: string;
   tags?: Tag[];
@@ -188,13 +200,36 @@ export function validateCalculator(value: unknown): Calculator {
   formulas.forEach(({ key }) => visit(key));
 
   for (const item of array(shape.results, "results", 0, 40)) {
-    const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden", "labelStyle", "valueStyle"]);
+    const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden", "labelStyle", "valueStyle", "combined"]);
     const key = id(row.id, "results");
     for (const style of ["labelStyle", "valueStyle"]) if (Object.hasOwn(row, style) && !validDocumentStyle(row[style])) invalid(key, "невалиден стил");
     if (resultIds.has(key)) invalid(key, "повторен идентификатор на резултат");
     resultIds.add(key);
     label(row, key);
     if (!references.has(id(row.ref, key))) invalid(key, "непозната стойност на резултата");
+    if (Object.hasOwn(row, "combined")) {
+      const combined = object(row.combined, key, ["parts", "separator"], ["quantity", "note"]);
+      const checkRef = (ref: unknown) => {
+        if (!references.has(id(ref, key))) invalid(key, "непозната стойност на комбинирания резултат");
+      };
+      array(combined.parts, key, 1, 15).forEach(checkRef);
+      if (typeof combined.separator !== "string" || combined.separator.length > 24 ||
+        /[\u0000-\u001f\u007f]/u.test(combined.separator)) invalid(key, "невалиден разделител");
+      if (Object.hasOwn(combined, "quantity")) {
+        if (typeof combined.quantity === "number") {
+          if (!Number.isSafeInteger(combined.quantity) || combined.quantity < 0) invalid(key, "невалидно количество");
+        } else checkRef(object(combined.quantity, key, ["ref"]).ref);
+      }
+      if (Object.hasOwn(combined, "note")) {
+        const note = object(combined.note, key, ["text"], ["when"]);
+        text(note.text, key, 200);
+        if (Object.hasOwn(note, "when")) {
+          const when = object(note.when, key, ["ref", "equals"]);
+          checkRef(when.ref);
+          number(when.equals, key);
+        }
+      }
+    }
     if (Object.hasOwn(row, "abbreviation")) text(row.abbreviation, key, 16);
     if (Object.hasOwn(row, "hidden") && typeof row.hidden !== "boolean") invalid(key, "hidden трябва да е true или false");
     if (Object.hasOwn(row, "decimals")) {
@@ -217,11 +252,13 @@ export function validateCalculator(value: unknown): Calculator {
     checkedInputs.set(key, found);
     return found;
   }
-  calculateOutcomes(calculator).forEach((outcome, index) => {
-    if ("error" in outcome && !dependsOnInput(calculator.results[index].ref)) {
+  const graph = new CalculatorGraph(calculator);
+  for (const result of calculator.results) for (const ref of resultReferences(result)) {
+    const outcome = graph.outcome(ref);
+    if ("error" in outcome && !dependsOnInput(ref)) {
       invalid(title, `формулата не може да се изчисли. ${outcome.error}`);
     }
-  });
+  }
   return calculator;
 }
 

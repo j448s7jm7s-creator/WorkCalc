@@ -126,7 +126,7 @@ function validateManifest(value: unknown): Manifest {
     const row = fields(raw, ["id", "definition"]);
     const entry = content(row.id, "calculator");
     const definition = validateCalculator(row.definition);
-    if (definition.tags !== undefined || (record.version !== 3 && (definition.linkedInputs?.length || splitPresentation(definition).presentation))) {
+    if (definition.tags !== undefined || (record.version !== 3 && (definition.linkedInputs?.length || definition.results.some(row => row.combined) || splitPresentation(definition).presentation))) {
       invalid("Метаданните на калкулатора не съответстват на версията на архива.");
     }
     if (definition.name !== entry.name) invalid("Несъответстващо име на калкулатор.");
@@ -204,7 +204,7 @@ export async function exportBackup(
   }
   const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
   const manifest: Manifest = {
-    format, version: snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    format, version: snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
     ...(images.length ? { images } : {}),
     ...(snapshot.tags ? { tags: snapshot.tags } : {}),
     notes: Array.from(snapshot.notes, ([id, content]) => ({ id, content })), links: snapshot.links,

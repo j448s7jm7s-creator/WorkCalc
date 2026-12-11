@@ -6,7 +6,7 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const engine = process.env.WORKCALC_BROWSER || "chromium";
 const { [engine]: browserType } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
-const fixture = new URL("../public/formats/movento-example.json", import.meta.url);
+const fixture = new URL("../public/formats/movento-linked-inputs-example.json", import.meta.url);
 
 test("MOVENTO import, live edits from each field, group lock, export and reopen", async () => {
   const browser = await browserType.launch(engine === "chromium" ? { executablePath: process.env.SHOPDRAW_CHROMIUM } : {});

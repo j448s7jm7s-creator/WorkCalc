@@ -1,29 +1,229 @@
 {
   "format": "shopdraw-calculators",
   "version": 1,
-  "calculators": [{
-    "name": "Разкрой на чекмедже — MOVENTO",
-    "description": "Пример за свързани височини с предоставените отмествания 14 и 36 мм.",
-    "parameters": [
-      { "id": "front", "label": "Височина на предна царга", "unit": "мм", "default": 100, "min": 0 },
-      { "id": "side", "label": "Височина на странична царга", "unit": "мм", "default": 114, "min": 0 },
-      { "id": "total", "label": "Обща височина на чекмеджето", "unit": "мм", "default": 136, "min": 0 }
-    ],
-    "constants": [],
-    "tables": [],
-    "linkedInputs": [{ "base": "front", "offsets": { "side": 14, "total": 36 } }],
-    "formulas": [],
-    "results": [
-      { "id": "front_cut", "label": "Предна царга", "ref": "front", "unit": "мм" },
-      { "id": "side_cut", "label": "Странична царга", "ref": "side", "unit": "мм" }
-    ],
-    "layout": [
-      { "kind": "result", "ref": "front_cut" },
-      { "kind": "result", "ref": "side_cut" },
-      { "kind": "section", "text": "Височина на чекмеджето" },
-      { "kind": "input", "ref": "front" },
-      { "kind": "input", "ref": "side" },
-      { "kind": "input", "ref": "total" }
-    ]
-  }]
+  "calculators": [
+    {
+      "name": "MOVENTO — Разкрой на чекмедже",
+      "parameters": [
+        {
+          "id": "lw",
+          "label": "Светъл отвор LW",
+          "unit": "мм",
+          "default": 564,
+          "min": 100
+        },
+        {
+          "id": "nl",
+          "label": "Номинална дължина NL",
+          "unit": "мм",
+          "default": 500,
+          "min": 10
+        },
+        {
+          "id": "material",
+          "label": "Дебелина на материала",
+          "unit": "мм",
+          "default": 16,
+          "choices": [
+            16,
+            18
+          ],
+          "choiceLabels": [
+            "16 мм",
+            "18 мм"
+          ]
+        },
+        {
+          "id": "front",
+          "label": "Височина на предна царга",
+          "unit": "мм",
+          "default": 100,
+          "min": 0
+        },
+        {
+          "id": "side",
+          "label": "Височина на странична царга",
+          "unit": "мм",
+          "default": 114,
+          "min": 0
+        },
+        {
+          "id": "total",
+          "label": "Обща височина на чекмеджето",
+          "unit": "мм",
+          "default": 136,
+          "min": 0
+        }
+      ],
+      "constants": [],
+      "tables": [],
+      "linkedInputs": [
+        {
+          "base": "front",
+          "offsets": {
+            "side": 14,
+            "total": 36
+          }
+        }
+      ],
+      "formulas": [
+        {
+          "id": "frontWidth",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "lw"
+              },
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "material"
+                      },
+                      18
+                    ]
+                  },
+                  46,
+                  42
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "sideLength",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "nl"
+              },
+              10
+            ]
+          }
+        },
+        {
+          "id": "bottomWidth",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "lw"
+              },
+              22
+            ]
+          }
+        },
+        {
+          "id": "bottomDepth",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "nl"
+              },
+              12
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "frontCut",
+          "label": "Предна царга",
+          "ref": "frontWidth",
+          "unit": "мм",
+          "combined": {
+            "parts": [
+              "front"
+            ],
+            "separator": " / ",
+            "quantity": 1
+          }
+        },
+        {
+          "id": "sideCut",
+          "label": "Странична царга",
+          "ref": "sideLength",
+          "unit": "мм",
+          "combined": {
+            "parts": [
+              "side"
+            ],
+            "separator": " / ",
+            "quantity": 2,
+            "note": {
+              "text": "С фалц",
+              "when": {
+                "ref": "material",
+                "equals": 18
+              }
+            }
+          }
+        },
+        {
+          "id": "bottomCut",
+          "label": "Фазерно дъно",
+          "ref": "bottomWidth",
+          "unit": "мм",
+          "combined": {
+            "parts": [
+              "bottomDepth"
+            ],
+            "separator": " / ",
+            "quantity": 1
+          }
+        }
+      ],
+      "layout": [
+        {
+          "kind": "input",
+          "ref": "lw"
+        },
+        {
+          "kind": "input",
+          "ref": "nl"
+        },
+        {
+          "kind": "input",
+          "ref": "material"
+        },
+        {
+          "kind": "section",
+          "text": "Височина на чекмеджето"
+        },
+        {
+          "kind": "input",
+          "ref": "front"
+        },
+        {
+          "kind": "input",
+          "ref": "side"
+        },
+        {
+          "kind": "input",
+          "ref": "total"
+        },
+        {
+          "kind": "section",
+          "text": "Готов разкрой"
+        },
+        {
+          "kind": "result",
+          "ref": "frontCut"
+        },
+        {
+          "kind": "result",
+          "ref": "sideCut"
+        },
+        {
+          "kind": "result",
+          "ref": "bottomCut"
+        }
+      ]
+    }
+  ]
 }

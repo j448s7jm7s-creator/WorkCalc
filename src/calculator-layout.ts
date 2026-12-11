@@ -1,3 +1,4 @@
+import { resultReferences } from "./calculator.js";
 import { validDocumentStyle } from "./document-style.js";
 import type { DocumentStyle } from "./document-style.js";
 import { validateNote } from "./note-format.js";
@@ -17,7 +18,7 @@ export type LayoutItem =
 const layoutLimit = 512 * 1024;
 
 export function calculatorOutputs(calculator: Calculator): CalculatorResult[] {
-  const declared = new Set(calculator.results.map(result => result.ref));
+  const declared = new Set(calculator.results.flatMap(resultReferences));
   return [
     ...calculator.results,
     ...calculator.formulas.filter(formula => !declared.has(formula.id)).map(formula => ({

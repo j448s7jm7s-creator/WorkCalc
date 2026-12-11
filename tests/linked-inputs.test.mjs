@@ -7,7 +7,7 @@ import { readLibrarySnapshot, replaceLibrary } from "../dist/backup-storage.js";
 import { openLibrary, readCalculator, saveCalculators, updateCalculatorValues } from "../dist/storage.js";
 import { IndexedDBFixture } from "./indexed-db-fixture.mjs";
 
-const source = await readFile(new URL("../dist/formats/movento-example.json", import.meta.url), "utf8");
+const source = await readFile(new URL("../dist/formats/movento-linked-inputs-example.json", import.meta.url), "utf8");
 const model = () => decodeCalculators(source)[0];
 const values = calculator => calculator.parameters.map(field => field.default);
 

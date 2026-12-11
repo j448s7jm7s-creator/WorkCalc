@@ -1,3 +1,5 @@
+import { editCombinedResult } from "./combined-result-ui.js";
+import { freshFormulaId } from "./formula-builder.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
 import { appendNote } from "./note-dom.js";
 import { validateNote } from "./note-format.js";
@@ -174,6 +176,11 @@ export function editCalculatorLayout(
   ]);
   const results = new Map(calculatorOutputs(definition).map((result, index) =>
     [result.id, resultDescription(result.label) || `Резултат ${index + 1}`] as const));
+  const combined = structuredClone(definition.results.filter(row => row.combined));
+  const sources: [string, string][] = [
+    ...fields,
+    ...definition.formulas.map(({ id }): [string, string] => [id, `Формула · ${id}`]),
+  ];
   const root = document.createElement("section");
   root.className = "calculator-layout-editor";
   const heading = document.createElement("h3");
@@ -218,7 +225,10 @@ export function editCalculatorLayout(
       else if (item.kind === "formula") title.textContent = `Формула · ${item.ref}`;
       else if (!("ref" in item)) title.textContent = contentLabels[item.kind];
       row.dataset.kind = item.kind;
+      const combinedResult = item.kind === "result" ? combined.find(result => result.id === item.ref) : undefined;
+      if (combinedResult) title.textContent = "Комбиниран резултат";
       row.append(title);
+      if (combinedResult) row.append(editCombinedResult(combinedResult, sources, button));
       if (item.kind === "richText") {
         const field = item.content
           ? editorField("Структуриран форматиран текст (JSON)", noteDrafts.get(item) ?? JSON.stringify(item.content, null, 2),
@@ -282,7 +292,8 @@ export function editCalculatorLayout(
         replacement = item;
         picker.click();
       }));
-      if (!("ref" in item) || item.kind === "formula") controls.append(button("Премахни елемента", () => {
+      if (!("ref" in item) || item.kind === "formula" || combinedResult) controls.append(button("Премахни елемента", () => {
+        if (combinedResult) combined.splice(combined.indexOf(combinedResult), 1);
         items.splice(index, 1);
         render(Math.min(index, items.length - 1));
       }, "×"));
@@ -302,6 +313,12 @@ export function editCalculatorLayout(
     add.open = false;
     render(items.length - 1);
   }
+  if (sources.length) options.append(button("Комбиниран резултат", () => {
+    const id = freshFormulaId("result");
+    combined.push({ id, label: "Детайл", ref: sources[0][0],
+      combined: { parts: [sources[1]?.[0] ?? sources[0][0]], separator: " / " } });
+    addItem({ kind: "result", ref: id });
+  }));
   for (const kind of ["section", "subtitle", "text", "resultHeading"] as const) {
     options.append(button(contentLabels[kind], () => addItem({ kind, text: "" })));
   }
@@ -349,6 +366,7 @@ export function editCalculatorLayout(
   render();
   return {
     element: root,
+    combined,
     get items() {
       if (reading) throw new CalculatorError("Изчакайте обработката на изображението.");
       return items.map(item => {

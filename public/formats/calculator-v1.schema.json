@@ -232,6 +232,81 @@
         },
         "valueStyle": {
           "$ref": "#/$defs/documentStyle"
+        },
+        "combined": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parts",
+            "separator"
+          ],
+          "properties": {
+            "parts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 15,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "separator": {
+              "type": "string",
+              "maxLength": 24,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            },
+            "quantity": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ref"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "$ref": "#/$defs/id"
+                    }
+                  }
+                }
+              ]
+            },
+            "note": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "\\S"
+                },
+                "when": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ref",
+                    "equals"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "equals": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

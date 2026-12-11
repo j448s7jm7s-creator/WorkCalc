@@ -81,12 +81,12 @@ export type FormulaRow = {
 export function formulaRows(calculator: Calculator): FormulaRow[] {
   const claimed = new Set<string>();
   const rows: FormulaRow[] = calculator.formulas.map(({ id, expression }) => {
-    const result = calculator.results.find(output => output.ref === id);
+    const result = calculator.results.find(output => !output.combined && output.ref === id);
     if (result) claimed.add(result.id);
     return { id, tokens: formulaTokens(expression), result };
   });
   for (const result of calculator.results) {
-    if (!claimed.has(result.id)) {
+    if (!result.combined && !claimed.has(result.id)) {
       rows.push({ id: freshFormulaId("formula"), tokens: [{ expression: { ref: result.ref } }], direct: result.ref, result });
     }
   }
@@ -121,7 +121,7 @@ export function isDirectResult(row: FormulaRow): boolean {
 
 export function applyFormulaRows(calculator: Calculator, rows: FormulaRow[], reorderResults: boolean): Calculator {
   const formulas: Calculator["formulas"] = [];
-  const outputs: CalculatorResult[] = [];
+  const outputs: CalculatorResult[] = calculator.results.filter(result => result.combined);
   const referenced = new Set(rows.flatMap(row => [...formulaReferences(row.tokens)]));
   for (const row of rows) {
     const expression = compileFormula(row.tokens);

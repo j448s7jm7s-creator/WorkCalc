@@ -1,3 +1,4 @@
+import { resultReferences } from "./calculator.js";
 import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle } from "./document-style-ui.js";
 import { readLibraryTags } from "./storage.js";
@@ -166,7 +167,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           if (nested) nested.forEach(visit);
           else usedBy.set(ref, [...usedBy.get(ref) ?? [], name]);
         }
-        visit(result.ref);
+        resultReferences(result).forEach(visit);
       }
     }
     const fieldElements = new Map<string, HTMLElement>();
@@ -292,7 +293,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       } else fieldElements.set(parameter.id, label);
       return { parameter, read, input };
     });
-    const resultElements = new Map<string, { caption: HTMLElement; value: HTMLElement; expression: HTMLElement }>();
+    const resultElements = new Map<string, { caption: HTMLElement; value: HTMLElement; note: HTMLElement; expression: HTMLElement }>();
     const formulaElements = new Map<string, { expression: HTMLElement; value: HTMLOutputElement }>();
     const session = new CalculatorSession(definition);
     const outputs = new Map(calculatorOutputs(definition).map(result => [result.id, result]));
@@ -303,6 +304,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     error.hidden = true;
     const items = definition.layout === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition);
     form.classList.add("calculator-arranged");
+    const sections: { name: string; ids: string[]; last?: HTMLElement; text: string; button?: HTMLButtonElement }[] = [];
+    let section: typeof sections[number] = { name: definition.name, ids: [], text: "" };
+    sections.push(section);
     for (const item of items) {
       if (item.kind === "input") {
         form.append(fieldElements.get(item.ref)!);
@@ -329,9 +333,16 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           else evaluate();
         };
         description.hidden = true;
-        result.append(caption, ": ", value, toggle, description);
-        resultElements.set(item.ref, { caption, value, expression: description });
+        const note = document.createElement("span");
+        note.className = "combined-result-note";
         result.className = "calculator-inline-result";
+        if (output?.combined) {
+          result.classList.add("calculator-combined-result");
+          section.ids.push(item.ref);
+          section.last = result;
+          result.append(caption, value, note);
+        } else result.append(caption, ": ", value, toggle, description);
+        resultElements.set(item.ref, { caption, value, note, expression: description });
         result.setAttribute("aria-live", "polite");
         form.append(result);
       } else if (item.kind === "formula") {
@@ -343,8 +354,22 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         row.append(expression, value);
         form.append(row);
       } else if (!("ref" in item)) {
+        if (item.kind === "section" || item.kind === "resultHeading") {
+          section = { name: item.text, ids: [], text: "" };
+          sections.push(section);
+        }
         form.append(layoutContent(item, images, true));
       }
+    }
+    for (const section of sections) if (section.last) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button";
+      button.textContent = "Копирай разкроя";
+      button.setAttribute("aria-label", `Копирай разкроя · ${section.name}`);
+      button.onclick = () => void copyResults(section.text, form);
+      section.last.after(button);
+      section.button = button;
     }
     if (!resultElements.size && definition.layout === undefined) {
       const empty = document.createElement("p");
@@ -385,10 +410,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         if (value.value !== computed) value.value = computed;
         if ("error" in outcome) formulaError ??= outcome.error;
       }
-      for (const [id, { caption, value, expression }] of resultElements) {
+      for (const [id, { caption, value, note, expression }] of resultElements) {
         const row = display.get(id);
         if (caption.textContent !== row?.caption) caption.textContent = row?.caption ?? "";
         if (value.textContent !== row?.value) value.textContent = row?.value ?? "";
+        if (note.textContent !== row?.note) note.textContent = row?.note ?? "";
         if (expression.hidden) continue;
         const ref = outputs.get(id)!.ref;
         const expanded = expressions.get(ref);
@@ -400,6 +426,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       const ids = definition.layout === undefined ? entries.keys() : resultElements.keys();
       const lines = [...ids].flatMap(id => unavailable.has(id) ? [] : [entries.get(id)!]);
       onResults?.(resultClipboardText(definition.name, lines));
+      for (const section of sections) if (section.button) {
+        const ready = section.ids.every(id => entries.has(id) && !unavailable.has(id));
+        section.text = ready ? resultClipboardText(section.name, section.ids.map(id => entries.get(id)!)) : "";
+        section.button.disabled = !ready;
+      }
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
     evaluate();
@@ -527,14 +558,22 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     // Formula editing can change the set of fields; reconcile order after building the formulas.
     const original = record?.definition;
     const draft = original && { ...original };
-    if (draft) delete draft.layout;
+    if (draft) {
+      delete draft.layout;
+      draft.results = draft.results.filter(row => !row.combined);
+    }
     const editor = formulaEditor(draft, report);
     let order = original?.layout;
+    let combined = original?.results.filter(row => row.combined) ?? [];
+    function withCombined(definition: Calculator): Calculator {
+      return { ...definition, results: [...definition.results.filter(row => !row.combined), ...combined] };
+    }
     let arrangement: ReturnType<typeof editCalculatorLayout> | undefined;
     function build(): Calculator {
-      const definition = editor.build();
+      const definition = withCombined(editor.build());
+      if (arrangement) definition.results = [...definition.results.filter(row => !row.combined), ...arrangement.combined];
       const previous = arrangement?.items ?? order;
-      return previous ? validateCalculator({ ...definition, layout: arrangeCalculator(definition, previous) }) : definition;
+      return validateCalculator(previous ? { ...definition, layout: arrangeCalculator(definition, previous) } : definition);
     }
     function showEditor(): void {
       reset();
@@ -545,9 +584,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         try {
           if (arrangement) {
             order = arrangement.items;
+            combined = arrangement.combined;
             arrangement = undefined;
           } else {
-            arrangement = editCalculatorLayout(editor.build(), order, report, images);
+            arrangement = editCalculatorLayout(withCombined(editor.build()), order, report, images);
           }
           showEditor();
           content.querySelector<HTMLElement>("h3, input")?.scrollIntoView({ block: "nearest" });

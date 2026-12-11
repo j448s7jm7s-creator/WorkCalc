@@ -65,7 +65,7 @@ export function formulaEditor(
     rows.push(row);
     return row;
   }
-  if (!rows.length) newRow();
+  if (!rows.length && !definition) newRow();
 
   const root = document.createElement("div");
   root.className = "formula-editor";
