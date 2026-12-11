@@ -190,7 +190,7 @@ WorkCalc 2.2 добавя опционалното свойство `linkedInput
 Всяка група задава `base` (ID на основното поле) и `offsets`
 (обект от ID на друго поле към числово отместване).
 
-```json
+```text
 "linkedInputs": [{ "base": "front", "offsets": { "side": 14, "total": 36 } }]
 ```
 

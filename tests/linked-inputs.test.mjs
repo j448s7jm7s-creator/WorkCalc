@@ -27,6 +27,14 @@ test("MOVENTO edits converge in either direction and preserve exact common decim
   assert.deepEqual(decodeCalculators(encodeCalculators([calculator]))[0], calculator);
 });
 
+test("the formula graph reads all derived values without linked dependency edges", () => {
+  const definition = model();
+  definition.formulas.push({ id: "sum", expression: { op: "add", args: [{ ref: "front" }, { ref: "side" }] } });
+  definition.results.push({ id: "combined", label: "Сбор", ref: "sum" });
+  const changed = withCalculatorValues(definition, new Map([["total", 250]]));
+  assert.deepEqual(calculate(changed, new Map()), [214, 228, 442]);
+});
+
 test("rejects bounds violations, bad topology, inconsistent defaults and conflicting edits", () => {
   const definition = model();
   definition.parameters[2].max = 240;

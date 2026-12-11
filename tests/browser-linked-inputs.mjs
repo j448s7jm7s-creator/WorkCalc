@@ -66,5 +66,18 @@ test("MOVENTO import, live edits from each field, group lock, export and reopen"
     const exported = JSON.parse(await readFile(await (await download).path(), "utf8")).calculators[0];
     assert.deepEqual(exported.linkedInputs, model.linkedInputs);
     assert.deepEqual(exported.parameters.map(field => field.default), [214.5, 228.5, 250.5]);
+    await dialog.getByLabel("Още действия", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
+    await dialog.getByText("Свързани числови полета", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Разкачи", exact: true }).click();
+    await dialog.getByLabel("Основно поле", { exact: true }).selectOption("front");
+    await dialog.getByLabel("Отместване · Височина на странична царга", { exact: true }).fill("14");
+    await dialog.getByLabel("Отместване · Обща височина на чекмеджето", { exact: true }).fill("36");
+    await dialog.getByRole("button", { name: "Свържи полетата", exact: true }).click();
+    await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    await arranged.getByText("Предна царга: 214,5 мм", { exact: true }).waitFor();
+    await fields.first().fill("150");
+    assert.deepEqual(await shown(), ["150", "164", "186"]);
+
   } finally { await browser.close(); }
 });
