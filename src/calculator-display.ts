@@ -27,7 +27,9 @@ function visibleResults(definition: Calculator, values: readonly number[]) {
       { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(values[index]) : "—";
     const visibleLabel = resultDescription(label) || `Резултат ${index + 1}`;
     const visibleAbbreviation = abbreviation && !/^R\d+$/u.test(abbreviation) ? abbreviation : undefined;
-    return [{ id, line: `${displayCaption(visibleLabel, visibleAbbreviation)}: ${number}${unit ? ` ${unit}` : ""}` }];
+    const caption = displayCaption(visibleLabel, visibleAbbreviation);
+    const value = `${number}${unit ? ` ${unit}` : ""}`;
+    return [{ id, caption, value, line: `${caption}: ${value}` }];
   });
 }
 
@@ -44,8 +46,10 @@ export function calculatorResultState(calculator: Calculator, inputs?: ReadonlyM
     const outcome = outcomes[index];
     return !hidden && "error" in outcome ? [[id, outcome.error] as const] : [];
   }));
+  const display = visibleResults(definition, values);
   return {
-    entries: new Map(visibleResults(definition, values).map(({ id, line }) => [id, line])),
+    entries: new Map(display.map(({ id, line }) => [id, line])),
+    display: new Map(display.map(row => [row.id, row])),
     unavailable,
   };
 }

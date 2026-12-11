@@ -1,0 +1,47 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "Blum TANDEMBOX antaro — дъно на чекмедже",
+      "description": "Работен пример с приспадания от конкретен проект. Провери ги за избрания обков преди разкрой.",
+      "tags": [
+        { "name": "Чекмеджета", "color": "blue" },
+        { "name": "Разкрой", "color": "#9b4900" }
+      ],
+      "parameters": [
+        { "id": "width", "label": "Светла ширина", "unit": "мм", "default": 564, "style": { "color": "blue", "bold": true } },
+        { "id": "widthAllowance", "label": "Приспадане по ширина", "unit": "мм", "default": 75 },
+        { "id": "depth", "label": "Дълбочина по проекта", "unit": "мм", "default": 500 },
+        { "id": "depthAllowance", "label": "Приспадане по дълбочина", "unit": "мм", "default": 24 }
+      ],
+      "constants": [],
+      "tables": [],
+      "formulas": [
+        { "id": "bottomWidth", "expression": { "op": "sub", "args": [{ "ref": "width" }, { "ref": "widthAllowance" }] } },
+        { "id": "bottomDepth", "expression": { "op": "sub", "args": [{ "ref": "depth" }, { "ref": "depthAllowance" }] } }
+      ],
+      "results": [
+        { "id": "widthResult", "ref": "bottomWidth", "label": "Ширина на дъното", "unit": "мм", "labelStyle": { "color": "green", "bold": true }, "valueStyle": { "color": "blue", "highlight": "yellow", "bold": true, "size": "xlarge" } },
+        { "id": "depthResult", "ref": "bottomDepth", "label": "Дълбочина на дъното", "unit": "мм", "labelStyle": { "color": "gray" }, "valueStyle": { "color": "red", "underline": true, "size": "large" } }
+      ],
+      "layout": [
+        { "kind": "section", "text": "Размери за разкрой", "style": { "bold": true, "size": "xlarge" } },
+        { "kind": "subtitle", "text": "Ширина", "style": { "color": "orange", "underline": true } },
+        { "kind": "text", "text": "Мери светлия отвор между страниците.", "style": { "italic": true, "highlight": "green", "size": "small" } },
+        { "kind": "input", "ref": "width" },
+        { "kind": "input", "ref": "widthAllowance" },
+        { "kind": "result", "ref": "widthResult" },
+        { "kind": "divider" },
+        { "kind": "subtitle", "text": "Дълбочина" },
+        { "kind": "input", "ref": "depth" },
+        { "kind": "input", "ref": "depthAllowance" },
+        { "kind": "resultHeading", "text": "Дъно", "style": { "bold": true } },
+        { "kind": "result", "ref": "depthResult" },
+        { "kind": "richText", "html": "<p><strong>Проверка:</strong> измери отвора преди разкрой.</p>" },
+        { "kind": "table", "headers": ["Посока", "Приспадане в примера"], "rows": [["Ширина", "75 мм"], ["Дълбочина", "24 мм"]] },
+        { "kind": "link", "text": "Техническа документация на Blum", "href": "https://www.blum.com/" }
+      ]
+    }
+  ]
+}

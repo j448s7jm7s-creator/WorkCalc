@@ -1,3 +1,5 @@
+import { assignImportedTags, attachPresentation, emptyTags, presentationKey, splitPresentation, tagsKey } from "./library-tags.js";
+import type { LibraryTags } from "./library-tags.js";
 import { libraryDatabaseName } from "./runtime-config.js";
 import { calculatorImageKey, calculatorImageStore, detachCalculatorImages, imageReferences, rasterBlob } from "./calculator-images.js";
 import { emptyNote, noteText, validateNote } from "./note-format.js";
@@ -263,6 +265,8 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
       for (const child of descendants.get(entry.id) ?? []) pending.push(child);
     }
     if (removed.size) {
+      for (const id of removed) tx.objectStore("backupState").delete(presentationKey(id));
+      mutateTags(tx, state => { for (const id of removed) delete state.assignments[id]; });
       const links = tx.objectStore("documentLinks");
       const request = links.getAll();
       request.onsuccess = () => {
@@ -373,7 +377,46 @@ export function commitZip(
 
 export type SavedCalculator = { id: string; definition: Calculator };
 
-export function listCalculators(database: IDBDatabase): Promise<SavedCalculator[]> {
+export function readLibraryTags(database: IDBDatabase): Promise<LibraryTags> {
+  return new Promise((resolve, reject) => {
+    const request = database.transaction("backupState").objectStore("backupState").get(tagsKey);
+    request.onsuccess = () => resolve(request.result ?? emptyTags());
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function mutateTags(tx: IDBTransaction, edit: (state: LibraryTags) => void, expected?: LibraryTags): void {
+  const store = tx.objectStore("backupState");
+  const request = store.get(tagsKey);
+  request.onsuccess = () => {
+    const state = request.result ?? emptyTags();
+    if (expected && JSON.stringify(state) !== JSON.stringify(expected)) {
+      tx.abort();
+      return;
+    }
+    edit(state);
+    store.put(state, tagsKey);
+  };
+}
+
+export async function editLibraryTags(database: IDBDatabase, edit: (state: LibraryTags) => void, expected?: LibraryTags): Promise<void> {
+  try {
+    await transaction(database, "readwrite", (_entries, _metadata, _pdfs, _thumbnails, tx) => mutateTags(tx, edit, expected));
+  } catch (error) {
+    if (expected && error instanceof DOMException && error.name === "AbortError") {
+      throw new LibraryError("Таговете са променени. Отворете менюто отново след презареждане.");
+    }
+    throw error;
+  }
+}
+
+export async function listCalculators(database: IDBDatabase): Promise<SavedCalculator[]> {
+  const records = await rawCalculators(database);
+  const loaded = await Promise.all(records.map(record => readCalculator(database, record.id)));
+  return loaded.filter(record => record !== undefined);
+}
+
+function rawCalculators(database: IDBDatabase): Promise<SavedCalculator[]> {
   return new Promise((resolve, reject) => {
     const request = database.transaction("calculators").objectStore("calculators").getAll();
     request.onsuccess = () => resolve(request.result);
@@ -455,39 +498,60 @@ export async function saveCalculators(
       }
       for (const assetId of next) imageStore.put(images.get(assetId)!, calculatorImageKey(id, assetId));
     }
+    const importedTags = new Map<string, NonNullable<Calculator["tags"]>>();
+    function saveDefinition(id: string, definition: Calculator): void {
+      const { plain, presentation, tags } = splitPresentation(definition);
+      const state = tx.objectStore("backupState");
+      if (presentation) state.put(presentation, presentationKey(id));
+      else state.delete(presentationKey(id));
+      if (tags?.length) importedTags.set(id, tags);
+      calculators.put({ id, definition: plain } satisfies SavedCalculator);
+    }
+    function saveTags(): void {
+      if (importedTags.size) mutateTags(tx, state => {
+        for (const [id, tags] of importedTags) assignImportedTags(state, id, tags);
+      });
+    }
     if (editedId !== undefined) {
       const entry = requireKind(entries, editedId, "calculator");
       const name = definitions[0].name.trim();
       requireAvailable(entries, entry.parentId, name, entry.id);
       metadata.put({ ...entry, name });
       saveImages(entry.id, definitions[0]);
-      calculators.put({ id: entry.id, definition: { ...definitions[0], name } } satisfies SavedCalculator);
+      saveDefinition(entry.id, { ...definitions[0], name });
+      saveTags();
       return [entry.id];
     }
     const pdf = destination.pdfId === undefined ? undefined : requireKind(entries, destination.pdfId, "pdf");
     const parentId = pdf ? pdf.parentId : destination.parentId ?? null;
     checkParent(entries, parentId);
     const used = new Set(children(entries, parentId).map(row => nameKey(row.name)));
-    return definitions.map(definition => {
+    const ids = definitions.map(definition => {
       const id = crypto.randomUUID();
       const name = uniqueDocumentName(definition.name.trim(), used);
       metadata.add({ id, parentId, name, kind: "calculator" } satisfies Entry);
       saveImages(id, definition);
-      calculators.add({ id, definition: { ...definition, name } } satisfies SavedCalculator);
+      saveDefinition(id, { ...definition, name });
       if (pdf) {
         const link = documentLink(pdf.id, id);
         tx.objectStore("documentLinks").add(link);
       }
       return id;
     });
+    saveTags();
+    return ids;
   }, undefined, destination.pdfId === undefined ? ["calculators", calculatorImageStore] : ["calculators", "documentLinks", calculatorImageStore]);
 }
 
 export function readCalculator(database: IDBDatabase, id: string): Promise<SavedCalculator | undefined> {
   return new Promise((resolve, reject) => {
-    const request = database.transaction("calculators").objectStore("calculators").get(id);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    const tx = database.transaction(["calculators", "backupState"]);
+    const request = tx.objectStore("calculators").get(id);
+    const presentation = tx.objectStore("backupState").get(presentationKey(id));
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve(request.result && {
+      id, definition: attachPresentation(request.result.definition, presentation.result),
+    });
   });
 }
 
@@ -540,6 +604,8 @@ export function updateCalculatorValues(
           if (lockChanges.get(field.id) === false) delete field.locked;
         }
         store.put({ id, definition } satisfies SavedCalculator);
+        const presentation = tx.objectStore("backupState").get(presentationKey(id));
+        presentation.onsuccess = () => { definition = attachPresentation(definition, presentation.result); };
         markLibraryChanged(tx);
       } catch (error) {
         failure = error;
@@ -639,6 +705,9 @@ export function duplicateNote(database: IDBDatabase, id: string): Promise<string
       if (!request.result) { tx.abort(); return; }
       metadata.add({ ...entry, id: copy, name });
       notes.add(request.result, copy);
+      mutateTags(tx, state => {
+        if (state.assignments[id]) state.assignments[copy] = [...state.assignments[id]];
+      });
     };
     return copy;
   }, undefined, ["notes"]);

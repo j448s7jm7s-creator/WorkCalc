@@ -15,9 +15,9 @@ export function libraryLocation(byId: ReadonlyMap<string, Entry>, parentId: stri
   return ["Библиотека", ...path.reverse()].join(" / ");
 }
 
-export function searchLibrary(entries: Entry[], query: string): { entry: Entry; location: string }[] {
+export function searchLibrary(entries: Entry[], query: string, allowEmpty = false): { entry: Entry; location: string }[] {
   const term = fold(query.trim());
-  if (!term) return [];
+  if (!term && !allowEmpty) return [];
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   return entries.filter(entry => fold(entry.name).includes(term) ||
     (entry.kind === "note" && fold(entry.noteText ?? "").replace(/\s+/gu, " ").includes(term.replace(/\s+/gu, " "))))

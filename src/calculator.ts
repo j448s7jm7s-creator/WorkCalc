@@ -1,3 +1,7 @@
+import { validDocumentStyle } from "./document-style.js";
+import type { DocumentStyle } from "./document-style.js";
+import { validTag, tagKey } from "./library-tags.js";
+import type { Tag } from "./library-tags.js";
 import { CalculatorGraph } from "./calculator-engine.js";
 import type { CalculationOutcome } from "./calculator-engine.js";
 import { CalculatorError, checkedNumber as number, invalid } from "./calculator-input.js";
@@ -11,10 +15,11 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
-export type Parameter = Label & { default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
-export type CalculatorResult = Label & { ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
+export type Parameter = Label & { style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
+export type CalculatorResult = Label & { labelStyle?: DocumentStyle; valueStyle?: DocumentStyle; ref: string; decimals?: number; abbreviation?: string; hidden?: boolean };
 export type Calculator = {
   name: string;
+  tags?: Tag[];
   description?: string;
   parameters: Parameter[];
   constants: { id: string; value: number; locked?: boolean }[];
@@ -53,8 +58,14 @@ function label(record: Record<string, unknown>, path: string): void {
 }
 
 export function validateCalculator(value: unknown): Calculator {
-  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description", "layout"]);
+  const shape = object(value, "Калкулатор", ["name", "parameters", "constants", "tables", "formulas", "results"], ["description", "layout", "tags"]);
   const title = text(shape.name, "name");
+  if (Object.hasOwn(shape, "tags")) {
+    const tags = array(shape.tags, "tags", 0, 100);
+    if (!tags.every(validTag) || new Set(tags.map(tag => tagKey((tag as Tag).name))).size !== tags.length) {
+      invalid("tags", "невалиден или повтарящ се таг");
+    }
+  }
   if (Object.hasOwn(shape, "description")) text(shape.description, "description", 1000);
   const namespace = new Set<string>();
   const references = new Set<string>();
@@ -70,9 +81,10 @@ export function validateCalculator(value: unknown): Calculator {
   }
 
   for (const item of array(shape.parameters, "parameters", 0, 40)) {
-    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked"]);
+    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
+    if (Object.hasOwn(row, "style") && !validDocumentStyle(row.style)) invalid(key, "невалиден стил");
     const initial = number(row.default, key);
     const min = Object.hasOwn(row, "min") ? number(row.min, key) : -Infinity;
     const max = Object.hasOwn(row, "max") ? number(row.max, key) : Infinity;
@@ -173,8 +185,9 @@ export function validateCalculator(value: unknown): Calculator {
   formulas.forEach(({ key }) => visit(key));
 
   for (const item of array(shape.results, "results", 0, 40)) {
-    const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden"]);
+    const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden", "labelStyle", "valueStyle"]);
     const key = id(row.id, "results");
+    for (const style of ["labelStyle", "valueStyle"]) if (Object.hasOwn(row, style) && !validDocumentStyle(row[style])) invalid(key, "невалиден стил");
     if (resultIds.has(key)) invalid(key, "повторен идентификатор на резултат");
     resultIds.add(key);
     label(row, key);

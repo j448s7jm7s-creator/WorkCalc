@@ -1,3 +1,5 @@
+import { splitPresentation, tagKey, validTag } from "./library-tags.js";
+import type { LibraryTags } from "./library-tags.js";
 import { calculatorImageKey, detachCalculatorImages, imageIdPattern, imageReferences, rasterBlob } from "./calculator-images.js";
 import { validateCalculator } from "./calculator.js";
 import { validateNote, noteText } from "./note-format.js";
@@ -17,7 +19,7 @@ const checksum = /^[a-f0-9]{64}$/u;
 type PdfIndex = { id: string; size: number; sha256: string };
 type Manifest = {
   format: typeof format;
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   createdAt: string;
   entries: Entry[];
   pdfs: PdfIndex[];
@@ -25,6 +27,7 @@ type Manifest = {
   calculators: SavedCalculator[];
   notes: { id: string; content: Note }[];
   links: DocumentLink[];
+  tags?: LibraryTags;
 };
 export type BackupSummary = { date: string; size: number; folders: number; pdfs: number; calculators: number; notes: number };
 
@@ -59,9 +62,9 @@ function imagePath(key: string): string {
 }
 
 function validateManifest(value: unknown): Manifest {
-  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images"]);
-  if (record.format !== format || (record.version !== 1 && record.version !== 2) ||
-    Object.hasOwn(record, "images") !== (record.version === 2)) invalid("Версията или форматът на резервното копие не се поддържа.");
+  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images", "tags"]);
+  if (record.format !== format || ![1, 2, 3].includes(record.version as number) ||
+    (record.version !== 3 && (Object.hasOwn(record, "images") !== (record.version === 2) || Object.hasOwn(record, "tags")))) invalid("Версията или форматът на резервното копие не се поддържа.");
   if (typeof record.createdAt !== "string" || !Number.isFinite(Date.parse(record.createdAt)) ||
     new Date(record.createdAt).toISOString() !== record.createdAt) invalid("Невалидна дата на резервното копие.");
 
@@ -123,10 +126,13 @@ function validateManifest(value: unknown): Manifest {
     const row = fields(raw, ["id", "definition"]);
     const entry = content(row.id, "calculator");
     const definition = validateCalculator(row.definition);
+    if (definition.tags !== undefined || (record.version !== 3 && splitPresentation(definition).presentation)) {
+      invalid("Метаданните на калкулатора не съответстват на версията на архива.");
+    }
     if (definition.name !== entry.name) invalid("Несъответстващо име на калкулатор.");
     for (const asset of imageReferences(definition)) expectedImages.add(calculatorImageKey(entry.id, asset));
   }
-  for (const raw of record.version === 2 ? list(record.images) : []) {
+  for (const raw of Object.hasOwn(record, "images") ? list(record.images) : []) {
     const row = fields(raw, ["id", "size", "sha256"]);
     if (typeof row.id !== "string" || !expectedImages.delete(row.id) ||
       !finite(row.size) || !Number.isSafeInteger(row.size) || row.size < 12 ||
@@ -151,6 +157,22 @@ function validateManifest(value: unknown): Manifest {
       invalid("Невалидна или дублирана връзка между документи.");
     }
     links.add(key);
+  }
+  if (Object.hasOwn(record, "tags")) {
+    const metadata = fields(record.tags, ["tags", "assignments"]);
+    const keys = new Set<string>();
+    for (const tag of list(metadata.tags)) {
+      if (!validTag(tag) || keys.has(tagKey(tag.name))) invalid("Невалиден или повтарящ се таг.");
+      keys.add(tagKey(tag.name));
+    }
+    const assignments = metadata.assignments;
+    if (!assignments || typeof assignments !== "object" || Array.isArray(assignments)) invalid("Невалидни тагове на документи.");
+    for (const [id, values] of Object.entries(assignments)) {
+      const entry = entries.get(id);
+      const assigned = list(values);
+      if (!entry || entry.kind === "folder" || assigned.some(key => typeof key !== "string" || !keys.has(key)) ||
+        new Set(assigned).size !== assigned.length) invalid("Невалидна връзка между таг и документ.");
+    }
   }
   return record as unknown as Manifest;
 }
@@ -182,8 +204,9 @@ export async function exportBackup(
   }
   const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
   const manifest: Manifest = {
-    format, version: images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    format, version: snapshot.tags || snapshot.calculators.some(row => splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
     ...(images.length ? { images } : {}),
+    ...(snapshot.tags ? { tags: snapshot.tags } : {}),
     notes: Array.from(snapshot.notes, ([id, content]) => ({ id, content })), links: snapshot.links,
   };
   validateManifest(manifest);
@@ -263,5 +286,6 @@ export async function unpackBackup(
   return {
     entries: manifest.entries.map(row => row.kind === "note" ? { ...row, noteText: noteText(notes.get(row.id)!) } : row),
     pdfs, calculators, calculatorImages, notes, links: manifest.links,
+    ...(manifest.tags ? { tags: manifest.tags } : {}),
   };
 }

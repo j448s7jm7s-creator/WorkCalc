@@ -1,3 +1,4 @@
+import { showStyle, styleEditor } from "./document-style-ui.js";
 import { appendNote } from "./note-dom.js";
 import { validateNote } from "./note-format.js";
 import { automaticCalculatorLayout } from "./calculator-presentation.js";
@@ -142,7 +143,10 @@ export function layoutContent(
       item.kind === "divider" ? "hr" : item.kind === "richText" ? "div" : "p",
   );
   element.className = `calculator-layout-${item.kind}`;
-  if ("text" in item) element.textContent = item.text;
+  if ("text" in item) {
+    element.textContent = item.text;
+    if ("style" in item) showStyle(element, item.style);
+  }
   if (item.kind === "richText") {
     if (item.content) appendNote(element, item.content);
     else appendRichText(element, item.html!);
@@ -252,6 +256,14 @@ export function editCalculatorLayout(
         field.dataset.control = "primary";
         if (image) row.append(layoutContent(item, images));
         row.append(field);
+        if (item.kind === "section" || item.kind === "subtitle" || item.kind === "text" || item.kind === "resultHeading") {
+          showStyle(field, item.style);
+          row.append(styleEditor("Форматиране", item.style, style => {
+            if (style) item.style = style;
+            else delete item.style;
+            showStyle(field, style);
+          }));
+        }
       }
       const controls = document.createElement("div");
       controls.className = "calculator-layout-controls";

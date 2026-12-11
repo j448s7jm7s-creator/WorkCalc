@@ -1,3 +1,5 @@
+import { attachPresentation, presentationKey, presentationPrefix, splitPresentation, tagsKey } from "./library-tags.js";
+import type { LibraryTags } from "./library-tags.js";
 import { calculatorImageStore } from "./calculator-images.js";
 import { LibraryError, markLibraryChanged } from "./storage.js";
 import type { DocumentLink, Entry, SavedCalculator } from "./storage.js";
@@ -10,6 +12,7 @@ export type LibrarySnapshot = {
   calculatorImages?: Map<string, Blob>;
   notes: Map<string, Note>;
   links: DocumentLink[];
+  tags?: LibraryTags;
 };
 export type BackupState = {
   revision: string | null;
@@ -32,12 +35,25 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
     const noteValues = notes.getAll();
     const noteKeys = notes.getAllKeys();
     const links = tx.objectStore("documentLinks").getAll();
-    const revision = tx.objectStore("backupState").get("revision");
+    const settings = tx.objectStore("backupState");
+    const revision = settings.get("revision");
+    const tags = settings.get(tagsKey);
+    const presentations = new Map<string, IDBRequest>();
+    calculators.onsuccess = () => {
+      for (const { id } of calculators.result) presentations.set(id, settings.get(presentationKey(id)));
+    };
     tx.onabort = () => reject(tx.error);
     tx.oncomplete = () => resolve({
       entries: entries.result,
       pdfs: new Map(pdfKeys.result.map((key, index) => [String(key), pdfBlobs.result[index]])),
-      calculators: calculators.result,
+      calculators: calculators.result.map((record: SavedCalculator) => ({
+        ...record, definition: attachPresentation(record.definition, presentations.get(record.id)?.result),
+      })),
+      ...(tags.result?.tags.length ? { tags: {
+        tags: tags.result.tags,
+        assignments: Object.fromEntries(entries.result.flatMap((entry: Entry) =>
+          entry.kind !== "folder" && tags.result.assignments[entry.id]?.length ? [[entry.id, tags.result.assignments[entry.id]]] : [])),
+      } } : {}),
       calculatorImages: new Map(imageKeys.result.map((key, index) => [String(key), imageValues.result[index]])),
       notes: new Map(noteKeys.result.map((key, index) => [String(key), noteValues.result[index]])),
       links: links.result,
@@ -104,7 +120,18 @@ export function replaceLibrary(
         for (const name of [...dataStores, "thumbnails"]) tx.objectStore(name).clear();
         for (const entry of snapshot.entries) tx.objectStore("entries").add(entry);
         for (const [id, file] of snapshot.pdfs) tx.objectStore("pdfs").add(file, id);
-        for (const record of snapshot.calculators) tx.objectStore("calculators").add(record);
+        const settings = tx.objectStore("backupState");
+        settings.delete(tagsKey);
+        const keys = settings.getAllKeys();
+        keys.onsuccess = () => {
+          for (const key of keys.result) if (typeof key === "string" && key.startsWith(presentationPrefix)) settings.delete(key);
+          for (const record of snapshot.calculators) {
+            const { plain, presentation } = splitPresentation(record.definition);
+            if (presentation) settings.put(presentation, presentationKey(record.id));
+            tx.objectStore("calculators").add({ ...record, definition: plain });
+          }
+          if (snapshot.tags) settings.put(snapshot.tags, tagsKey);
+        };
         for (const [key, file] of snapshot.calculatorImages ?? []) tx.objectStore(calculatorImageStore).add(file, key);
         for (const [id, note] of snapshot.notes) tx.objectStore("notes").add(note, id);
         for (const link of snapshot.links) tx.objectStore("documentLinks").add(link);

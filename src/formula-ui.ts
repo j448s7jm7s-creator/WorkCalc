@@ -1,3 +1,4 @@
+import { showStyle, styleEditor } from "./document-style-ui.js";
 import { calculatorLock } from "./calculator-lock.js";
 import { CalculatorSession } from "./calculator-session.js";
 import { expressionText } from "./calculator-expression.js";
@@ -167,6 +168,14 @@ export function formulaEditor(
         } catch (error) { report(error); }
       }, `Премахни поле · ${caption}`);
       row.append(label, number, lock.button, remove);
+      if ("label" in field) {
+        showStyle(label, field.style);
+        row.append(styleEditor("Форматиране на полето", field.style, style => {
+          if (style) field.style = style;
+          else delete field.style;
+          showStyle(label, style);
+        }));
+      }
       otherRows.append(row);
     }
   }
@@ -334,6 +343,14 @@ export function formulaEditor(
                 render();
               });
               line.append(explanation, number, lock.button, remove);
+              if (field) {
+                showStyle(explanation, field.style);
+                line.append(styleEditor("Форматиране на полето", field.style, style => {
+                  if (style) field.style = style;
+                  else delete field.style;
+                  root.querySelectorAll<HTMLInputElement>(`[data-field-label="${field.id}"]`).forEach(control => showStyle(control, style));
+                }));
+              }
               if (focus === tokenIndex) queueMicrotask(() => number.focus());
             } else {
               const label = document.createElement("span");
@@ -358,6 +375,18 @@ export function formulaEditor(
       const output = document.createElement("output");
       output.setAttribute("aria-label", `Резултат ${index + 1}`);
       outputLine.append(description, output);
+      showStyle(description, row.result?.labelStyle);
+      showStyle(output, row.result?.valueStyle);
+      for (const [key, title, element] of [
+        ["labelStyle", "Форматиране на името", description],
+        ["valueStyle", "Форматиране на стойността", output],
+      ] as const) {
+        outputLine.append(styleEditor(title, row.result?.[key], style => {
+          if (style) ensureFormulaResult(row)[key] = style;
+          else if (row.result) delete row.result[key];
+          showStyle(element, style);
+        }));
+      }
       const expression = document.createElement("p");
       expression.className = "formula-expression";
       outputs.set(row.id, { output, expression });

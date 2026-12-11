@@ -1,9 +1,11 @@
+import { paintTag, tagEditor, withLabel } from "./tag-ui.js";
+import { emptyTags, matchesTags, tagKey } from "./library-tags.js";
 import { registerPWA } from "./pwa.js";
 import { setupBackups } from "./backup-ui.js";
 import { openNote } from "./note-ui.js";
 import { setupCalculators } from "./calculator-ui.js";
 import {
-  children, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntries, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
+  children, editLibraryTags, readLibraryTags, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntries, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
 } from "./storage.js";
 import type { Entry } from "./storage.js";
 import { searchLibrary } from "./search.js";
@@ -43,6 +45,48 @@ const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
 let database: IDBDatabase;
 let updateBackupReminder: (() => void) | undefined;
 let entries: Entry[] = [];
+let tagState = emptyTags();
+const tagFilter = new Set<string>();
+const filterPanel = document.createElement("details");
+filterPanel.id = "library-tags";
+const filterTitle = document.createElement("summary");
+filterTitle.textContent = "Тагове";
+const filters = document.createElement("div");
+filterPanel.append(filterTitle, filters);
+search.insertAdjacentElement("afterend", filterPanel);
+function openTagEditor(id?: string): void {
+  content.replaceChildren();
+  const original = tagState;
+  const collect = tagEditor(content, original, id);
+  showDialog("Тагове", "Запази", () => {
+    let candidate;
+    try { candidate = collect(); }
+    catch (error) { throw new LibraryError((error as Error).message); }
+    return editLibraryTags(database, latest => {
+      Object.assign(latest, candidate);
+    }, original);
+  });
+}
+function renderTagFilters(): void {
+  for (const key of tagFilter) if (!tagState.tags.some(tag => tagKey(tag.name) === key)) tagFilter.delete(key);
+  filterTitle.textContent = tagFilter.size ? `Тагове (${tagFilter.size})` : "Тагове";
+  filters.replaceChildren(button("Управление на таговете", () => openTagEditor()));
+  for (const tag of tagState.tags) {
+    const key = tagKey(tag.name);
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = tagFilter.has(key);
+    input.onchange = () => {
+      if (input.checked) tagFilter.add(key);
+      else tagFilter.delete(key);
+      render();
+      Array.from(filters.querySelectorAll("input")).find(field => field.value === key)?.focus();
+    };
+    input.value = key;
+    filters.append(withLabel(tag.name, input));
+  }
+}
+
 let current: string | null = null;
 let busy = false;
 let selecting = false;
@@ -94,8 +138,12 @@ function render(): void {
   const folder = entries.find(entry => entry.id === current && entry.kind === "folder");
   current = folder?.id ?? null;
   const query = search.value.trim();
-  const results = query ? searchLibrary(entries, query) : children(entries, current).map(entry => ({ entry, location: "" }));
-  folderTitle.textContent = query ? "Резултати" : folder?.name ?? "Документи";
+  renderTagFilters();
+  const filtering = tagFilter.size > 0;
+  const results = query || filtering ? searchLibrary(entries, query, filtering)
+    .filter(({ entry }) => matchesTags(tagState, entry.id, tagFilter))
+    : children(entries, current).map(entry => ({ entry, location: "" }));
+  folderTitle.textContent = (query || filtering) ? "Резултати" : folder?.name ?? "Документи";
   const pdfs = results.filter(({ entry }) => entry.kind === "pdf").length;
   const count = results.filter(({ entry }) => entry.kind === "calculator").length;
   pdfCount.textContent = count ? `${pdfs} PDF · ${count} калк.` : `${pdfs} PDF`;
@@ -108,7 +156,7 @@ function render(): void {
   for (const { entry, location } of results) list.append(renderEntry(entry, location));
   list.hidden = results.length === 0;
   empty.hidden = results.length > 0;
-  emptyTitle.textContent = query ? "Няма съвпадения" : folder ? "Папката е празна" : "Библиотеката е празна";
+  emptyTitle.textContent = (query || filtering) ? "Няма съвпадения" : folder ? "Папката е празна" : "Библиотеката е празна";
 }
 
 function button(label: string, action: () => void): HTMLButtonElement {
@@ -196,6 +244,13 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
   const label = document.createElement("div");
   label.className = "entry-label";
   label.append(name);
+  for (const tag of tagState.tags) if (tagState.assignments[entry.id]?.includes(tagKey(tag.name))) {
+    const chip = document.createElement("small");
+    chip.className = "document-tag";
+    paintTag(chip, tag.color);
+    chip.textContent = tag.name;
+    label.append(chip);
+  }
   if (location) {
     const path = document.createElement("small");
     path.textContent = location;
@@ -219,6 +274,7 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
     button("Премести", () => moveDialog([entry.id])),
     button("Изтрий", () => deleteDialog(entry)),
   );
+  if (entry.kind !== "folder") menu.prepend(button("Тагове", () => openTagEditor(entry.id)));
   if (entry.kind === "note") menu.prepend(button("Дублирай", () => void change(() => duplicateNote(database, entry.id))));
   for (const action of menu.querySelectorAll("button")) {
     action.addEventListener("click", () => { actions.open = false; });
@@ -330,7 +386,7 @@ async function change(action: () => Promise<unknown>, inDialog = false): Promise
     }
     if (inDialog) dialog.close();
     try {
-      entries = await listEntries(database);
+      [entries, tagState] = await Promise.all([listEntries(database), readLibraryTags(database)]);
       render();
       storageStatus.textContent = "Промяната е запазена.";
     } catch {
@@ -380,7 +436,7 @@ form.onsubmit = event => {
 async function load(): Promise<void> {
   try {
     database = await openLibrary();
-    entries = await listEntries(database);
+    [entries, tagState] = await Promise.all([listEntries(database), readLibraryTags(database)]);
     render();
     selectEntries.disabled = false;
     newFolder.disabled = false;
@@ -396,7 +452,7 @@ async function load(): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  entries = await listEntries(database);
+  [entries, tagState] = await Promise.all([listEntries(database), readLibraryTags(database)]);
   render();
 }
 bindZipImport(zipButton, () => current, () => entries, refresh);

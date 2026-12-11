@@ -1,3 +1,6 @@
+import { showStyle } from "./document-style-ui.js";
+import { readLibraryTags } from "./storage.js";
+import { tagKey } from "./library-tags.js";
 import { incompatibleOutputs } from "./calculator-compatibility.js";
 import { CalculatorWrites } from "./calculator-writes.js";
 import { CalculatorSession } from "./calculator-session.js";
@@ -70,8 +73,14 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   async function exportFile(records: SavedCalculator[]): Promise<void> {
     try {
       const definitions = [];
+      const tags = await readLibraryTags(database);
       for (const record of records) definitions.push(
-        await inlineCalculatorImages(record.definition, await readCalculatorImages(database, record)),
+        await inlineCalculatorImages({
+          ...record.definition,
+          ...(tags.assignments[record.id]?.length ? {
+            tags: tags.tags.filter(tag => tags.assignments[record.id].includes(tagKey(tag.name))),
+          } : {}),
+        }, await readCalculatorImages(database, record)),
       );
       const url = URL.createObjectURL(new Blob([encodeCalculators(definitions)], { type: "application/json" }));
       const link = document.createElement("a");
@@ -163,7 +172,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const fields = inputs.map(parameter => {
       const label = document.createElement("label");
       const caption = displayCaption(parameter.label, parameter.abbreviation);
-      label.textContent = parameter.unit ? `${caption} (${parameter.unit})` : caption;
+      const captionElement = document.createElement("span");
+      captionElement.textContent = parameter.unit ? `${caption} (${parameter.unit})` : caption;
+      showStyle(captionElement, parameter.style);
+      label.append(captionElement);
       let input: HTMLInputElement | HTMLSelectElement;
       if (parameter.choices) {
         const select = document.createElement("select");
@@ -247,10 +259,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       } else fieldElements.set(parameter.id, label);
       return { parameter, read, input };
     });
-    const resultElements = new Map<string, { line: Text; expression: HTMLElement }>();
+    const resultElements = new Map<string, { caption: HTMLElement; value: HTMLElement; expression: HTMLElement }>();
     const formulaElements = new Map<string, { expression: HTMLElement; value: HTMLOutputElement }>();
     const session = new CalculatorSession(definition);
-    const outputs = new Map(calculatorOutputs(definition).map(result => [result.id, result.ref]));
+    const outputs = new Map(calculatorOutputs(definition).map(result => [result.id, result]));
     const expressions = new Map(definition.formulas.map(formula => [formula.id, formula.expression]));
     const captions = new Map(inputs.map(field => [field.id, displayCaption(field.label, field.abbreviation)]));
     const error = document.createElement("p");
@@ -263,7 +275,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         form.append(fieldElements.get(item.ref)!);
       } else if (item.kind === "result") {
         const result = document.createElement("p");
-        const line = document.createTextNode("");
+        const caption = document.createElement("span");
+        const value = document.createElement("span");
+        const output = outputs.get(item.ref);
+        showStyle(caption, output?.labelStyle);
+        showStyle(value, output?.valueStyle);
         const description = document.createElement("span");
         description.className = "calculator-result-expression";
         const toggle = document.createElement("button");
@@ -280,8 +296,8 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           else evaluate();
         };
         description.hidden = true;
-        result.append(line, toggle, description);
-        resultElements.set(item.ref, { line, expression: description });
+        result.append(caption, ": ", value, toggle, description);
+        resultElements.set(item.ref, { caption, value, expression: description });
         result.className = "calculator-inline-result";
         result.setAttribute("aria-live", "polite");
         form.append(result);
@@ -317,7 +333,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           fieldError ??= (cause as Error).message;
         }
       }
-      const { entries, unavailable } = calculatorResultState(definition, values, session);
+      const { entries, display, unavailable } = calculatorResultState(definition, values, session);
       const numberFormat = new Intl.NumberFormat("bg", { maximumSignificantDigits: 12 });
       function format(key: string): string {
         const outcome = session.outcome(key);
@@ -334,11 +350,12 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         if (value.value !== computed) value.value = computed;
         if ("error" in outcome) formulaError ??= outcome.error;
       }
-      for (const [id, { line, expression }] of resultElements) {
-        const text = entries.get(id) ?? "";
-        if (line.data !== text) line.data = text;
+      for (const [id, { caption, value, expression }] of resultElements) {
+        const row = display.get(id);
+        if (caption.textContent !== row?.caption) caption.textContent = row?.caption ?? "";
+        if (value.textContent !== row?.value) value.textContent = row?.value ?? "";
         if (expression.hidden) continue;
-        const ref = outputs.get(id)!;
+        const ref = outputs.get(id)!.ref;
         const expanded = expressions.get(ref);
         expression.textContent = expanded === undefined ? format(ref) : expressionText(expanded, format);
       }

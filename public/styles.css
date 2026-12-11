@@ -289,7 +289,7 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
   outline-offset: -2px;
 }
 #note-editor:empty::before { content: "Текст на бележката…"; color: var(--muted); pointer-events: none; }
-#note-editor {
+:root {
   --note-size-small: .85em;
   --note-size-large: 1.25em;
   --note-size-xlarge: 1.55em;
@@ -506,3 +506,67 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 
 .calculator-library-row { display: flex; flex-wrap: wrap; gap: .35rem; }
 .calculator-library-row > :first-child { flex: 1 1 10rem; overflow-wrap: anywhere; }
+
+:root {
+  --note-text-gray: light-dark(#525d64, #c0c6ca);
+  --note-mark-gray: #e6e9eb;
+}
+.entry-label .document-tag {
+  display: inline-block;
+  max-width: 100%;
+  width: fit-content;
+  padding: .12em .45em;
+  margin-block: .15em;
+  border-radius: .3em;
+  overflow-wrap: anywhere;
+  background: light-dark(#e9edf0, #313a40);
+  color: var(--ink);
+}
+.document-style-controls {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: .875rem;
+}
+.document-style-controls > label {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin-block: .3rem;
+}
+[data-style-bold="true"] { font-weight: 700; }
+[data-style-italic="true"] { font-style: italic; }
+[data-style-underline="true"] { text-decoration: underline; }
+[data-style-size="small"][data-style-size] { font-size: .875rem; }
+[data-style-size="large"][data-style-size] { font-size: 1.25rem; }
+[data-style-size="xlarge"][data-style-size] { font-size: 1.55rem; }
+[data-style-color="gray"] { color: var(--note-text-gray); }
+[data-style-highlight="gray"], .entry-label .document-tag[data-color="gray"] { background-color: var(--note-mark-gray); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="gray"] { color: #242323; }
+[data-style-color="red"] { color: var(--note-text-red); }
+[data-style-highlight="red"], .entry-label .document-tag[data-color="red"] { background-color: var(--note-mark-red); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="red"] { color: #242323; }
+[data-style-color="green"] { color: var(--note-text-green); }
+[data-style-highlight="green"], .entry-label .document-tag[data-color="green"] { background-color: var(--note-mark-green); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="green"] { color: #242323; }
+[data-style-color="blue"] { color: var(--note-text-blue); }
+[data-style-highlight="blue"], .entry-label .document-tag[data-color="blue"] { background-color: var(--note-mark-blue); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="blue"] { color: #242323; }
+[data-style-color="orange"] { color: var(--note-text-orange); }
+[data-style-highlight="orange"], .entry-label .document-tag[data-color="orange"] { background-color: var(--note-mark-orange); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="orange"] { color: #242323; }
+[data-style-color="yellow"] { color: var(--note-text-yellow); }
+[data-style-highlight="yellow"], .entry-label .document-tag[data-color="yellow"] { background-color: var(--note-mark-yellow); color-scheme: light; color: var(--ink); }
+.entry-label .document-tag[data-color="yellow"] { color: #242323; }
+[data-style-highlight]:not([data-style-highlight="default"]):not([data-style-color]), [data-style-highlight]:not([data-style-highlight="default"])[data-style-color="default"] { color: #242323; }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="gray"] { color: var(--note-text-gray); }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="red"] { color: var(--note-text-red); }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="green"] { color: var(--note-text-green); }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="blue"] { color: var(--note-text-blue); }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="orange"] { color: var(--note-text-orange); }
+[data-style-highlight]:not([data-style-highlight="default"])[data-style-color="yellow"] { color: var(--note-text-yellow); }
+
+#library-tags { flex-basis: 100%; }
+#library-tags > summary { cursor: pointer; min-height: 2rem; }
+#library-tags label, #entry-dialog fieldset label { display: flex; gap: .45rem; align-items: center; }
+#entry-dialog input[type="checkbox"] { width: auto; min-height: 0; }
+#entry-dialog fieldset { display: grid; gap: .25rem; margin-block: .4rem; min-width: 0; }

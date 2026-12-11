@@ -34,6 +34,13 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       await s.updateCalculatorValues(db,calc,new Map([['W',17.5]]));
       const note=await s.createNote(db,folder.id);
       await s.saveNote(db,note,{version:1,children:[{tag:'p',children:['Upgrade note']}]});
+      if (s.editLibraryTags) {
+        const {definition} = await s.readCalculator(db,calc);
+        definition.parameters[0].style = {color:"blue",bold:true};
+        definition.tags = [{name:"Upgrade tag",color:"green"}];
+        await s.saveCalculators(db,[definition],calc,{},await s.readCalculatorImages(db,{id:calc,definition}));
+        await s.editLibraryTags(db,state => { state.assignments[note] = ["upgrade tag"]; });
+      }
       db.close();
       return {pdf:pdf.id,calc,note,folder:folder.id};
     }, legacyImage);
@@ -42,7 +49,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await other.goto(url);
     await other.waitForFunction(() => !!navigator.serviceWorker.controller);
     let next;
-    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2'].includes(oldVersion)) {
+    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.1.0'].includes(oldVersion)) {
       await page.getByText(`Версия ${oldVersion}`, {exact:true}).click();
       await page.getByRole('button', {name:'Провери за обновяване'}).click();
       await page.getByText('Налична е нова версия.', {exact:true}).waitFor();
@@ -70,6 +77,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       const db=await s.openLibrary();
       const entry=await s.listEntries(db);
       const record=await s.readCalculator(db,ids.calc);
+      (await import('./calculator.js')).validateCalculator(record.definition);
       const image=[...(await s.readCalculatorImages(db,record)).values()][0];
       return {
         version:db.version, ids:entry.map(e=>e.id), pdf:await (await s.readPDF(db,ids.pdf)).text(),
