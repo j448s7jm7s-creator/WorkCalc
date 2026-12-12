@@ -1,3 +1,5 @@
+import { expandChoiceValues, validateChoiceRules } from "./dependent-choices.js";
+import type { ChoiceRules } from "./dependent-choices.js";
 import { validateInputActivation } from "./input-activation.js";
 import type { ActiveWhen } from "./input-activation.js";
 import { expandLinkedValues, validateLinkedInputs } from "./linked-inputs.js";
@@ -19,7 +21,7 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
-export type Parameter = Label & { activeWhen?: ActiveWhen; style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
+export type Parameter = Label & { choiceRules?: ChoiceRules; activeWhen?: ActiveWhen; style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
 export type CombinedResult = {
   parts: string[];
   separator: string;
@@ -98,7 +100,7 @@ export function validateCalculator(value: unknown): Calculator {
   }
 
   for (const item of array(shape.parameters, "parameters", 0, 40)) {
-    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style", "activeWhen"]);
+    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style", "activeWhen", "choiceRules"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
     if (Object.hasOwn(row, "style") && !validDocumentStyle(row.style)) invalid(key, "невалиден стил");
@@ -245,6 +247,7 @@ export function validateCalculator(value: unknown): Calculator {
     }
   }
   const calculator = value as Calculator;
+  validateChoiceRules(calculator);
   validateInputActivation(calculator);
   validateLinkedInputs(calculator);
   if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
@@ -329,7 +332,7 @@ export function encodeCalculators(calculators: Calculator[]): string {
 }
 
 export function withCalculatorValues(calculator: Calculator, values: ReadonlyMap<string, number>): Calculator {
-  values = expandLinkedValues(calculator, values);
+  values = expandLinkedValues(calculator, expandChoiceValues(calculator, values));
   const definition: Calculator = {
     ...calculator,
     parameters: calculator.parameters.map(row => ({ ...row, default: values.get(row.id) ?? row.default })),

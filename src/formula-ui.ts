@@ -1,3 +1,4 @@
+import { dependentChoicesEditor } from "./dependent-choices-ui.js";
 import { validateLinkedInputs } from "./linked-inputs.js";
 import { isDirectResult } from "./formula-builder.js";
 import type { LinkedOffset } from "./linked-inputs.js";
@@ -87,7 +88,7 @@ export function formulaEditor(
   activationTitle.textContent = "Условно деактивиране";
   const activationControls = document.createElement("div");
   activation.append(activationTitle, activationControls);
-  root.append(name, links, activation, sheets);
+  root.append(name, links, activation, dependentChoicesEditor(draft, report), sheets);
 
   function renderActivation(): void {
     activationControls.replaceChildren();

@@ -1,3 +1,4 @@
+import { orderedChoiceFields, resolveChoiceRules } from "./dependent-choices.js";
 import { inputActive } from "./input-activation.js";
 import { resultReferences } from "./calculator.js";
 import { dynamicGroup, linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
@@ -178,6 +179,13 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const dynamicGroups = definition.linkedInputs?.filter(dynamicGroup) ?? [];
     const pendingDrivers = new Map<string, number>();
     const currentInputs = () => new Map(fields.map(({ parameter, read }) => [parameter.id, read()]));
+    const choiceOrder = orderedChoiceFields(definition);
+    const choiceControls = new Map<string, (choices: number[], value: number) => void>();
+    let choiceError = "";
+    function refreshChoices(): void {
+      const resolved = resolveChoiceRules(choiceOrder, currentInputs());
+      for (const [id, row] of resolved) choiceControls.get(id)!(row.choices, row.value);
+    }
     function updateGroup(group: NonNullable<Calculator["linkedInputs"]>[number], id: string, value: number): void {
       const current = currentInputs();
       const resolved = linkedValues(definition, group, id, value, current);
@@ -205,14 +213,27 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       showStyle(captionElement, parameter.style);
       label.append(captionElement);
       let input: HTMLInputElement | HTMLSelectElement;
+      function showOptions(select: HTMLSelectElement, values: readonly number[]): void {
+        const labels = parameter.choiceLabels;
+        select.replaceChildren(...values.map(value => {
+          const caption = Array.isArray(labels) ? labels[parameter.choices!.indexOf(value)] : labels?.[String(value)];
+          return new Option(caption ?? String(value).replace(".", ","), String(value));
+        }));
+      }
       if (parameter.choices) {
         const select = document.createElement("select");
-        parameter.choices.forEach((value, index) => {
-          const labels = parameter.choiceLabels;
-          const caption = Array.isArray(labels) ? labels[index] : labels?.[String(value)];
-          select.add(new Option(caption ?? String(value).replace(".", ","), String(value)));
-        });
+        showOptions(select, parameter.choices);
         input = select;
+        if (parameter.choiceRules) choiceControls.set(parameter.id, (choices, value) => {
+          const text = String(value);
+          const currentChoices = Array.from(select.options, option => option.value).filter(Boolean);
+          if (currentChoices.join(",") !== choices.join(",")) {
+            showOptions(select, choices);
+            if (inactive) select.add(new Option("–", ""));
+          }
+          select.value = previousText = inactive ? "" : text;
+          savedText = text;
+        });
       } else {
         const number = document.createElement("input");
         number.type = "text";
@@ -246,6 +267,17 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       });
       function changed(): void {
         if (inactive || input.value === previousText) return;
+        const before = previousText;
+        if (choiceOrder.length && input instanceof HTMLSelectElement) {
+          try { refreshChoices(); }
+          catch (error) {
+            input.value = previousText = before;
+            choiceError = (error as Error).message;
+            evaluate();
+            return;
+          }
+        }
+        choiceError = "";
         previousText = input.value;
         const value = read();
         pendingDrivers.delete(parameter.id);
@@ -421,7 +453,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
 
     function evaluate(): void {
       const values = new Map<string, number>();
-      let fieldError = groupErrors.values().next().value as string | undefined;
+      let fieldError = choiceError || (groupErrors.values().next().value as string | undefined);
       const raw = currentInputs();
       for (const { parameter, input, read, setActive } of fields) {
         const active = inputActive(parameter, id => raw.get(id) ?? NaN);
@@ -482,6 +514,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
+    refreshChoices();
     evaluate();
     return form;
   }

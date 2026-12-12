@@ -4,7 +4,7 @@
   "calculators": [
     {
       "name": "TANDEM — твърдо дъно и дъно в нут",
-      "description": "Пример. Дължина на предна царга = LW − 42 мм е работно допускане. POSISTOP се записва отделно и не участва във формулите без зададено правило.",
+      "description": "Демонстрационни списъци с NL, които не са каталог на Blum. Дължина на предна царга = LW − 42 мм е работно допускане. POSISTOP се записва отделно.",
       "parameters": [
         {
           "id": "lw",
@@ -14,11 +14,165 @@
           "min": 100
         },
         {
+          "id": "extension",
+          "label": "Вид изтегляне",
+          "default": 1,
+          "choices": [
+            1,
+            2
+          ],
+          "choiceLabels": [
+            "Пълно",
+            "Частично"
+          ]
+        },
+        {
+          "id": "mechanism",
+          "label": "Механизъм",
+          "default": 1,
+          "choices": [
+            1,
+            2
+          ],
+          "choiceLabels": [
+            "BLUMOTION",
+            "TIP-ON"
+          ]
+        },
+        {
+          "id": "series",
+          "label": "Серия по дебелина на материала",
+          "default": 1,
+          "choices": [
+            1,
+            2
+          ],
+          "choiceLabels": [
+            "Серия до 16 мм",
+            "Серия до 19 мм"
+          ]
+        },
+        {
           "id": "nl",
           "label": "Номинална дължина NL",
           "unit": "мм",
           "default": 500,
-          "min": 100
+          "min": 100,
+          "choices": [
+            300,
+            350,
+            400,
+            450,
+            500,
+            550
+          ],
+          "choiceRules": {
+            "dependsOn": [
+              "extension",
+              "mechanism",
+              "series"
+            ],
+            "rows": [
+              {
+                "when": [
+                  1,
+                  1,
+                  1
+                ],
+                "choices": [
+                  350,
+                  450,
+                  500,
+                  550
+                ]
+              },
+              {
+                "when": [
+                  1,
+                  1,
+                  2
+                ],
+                "choices": [
+                  350,
+                  450,
+                  500
+                ]
+              },
+              {
+                "when": [
+                  1,
+                  2,
+                  1
+                ],
+                "choices": [
+                  350,
+                  400,
+                  450,
+                  500
+                ]
+              },
+              {
+                "when": [
+                  1,
+                  2,
+                  2
+                ],
+                "choices": [
+                  350,
+                  400,
+                  450
+                ]
+              },
+              {
+                "when": [
+                  2,
+                  1,
+                  1
+                ],
+                "choices": [
+                  300,
+                  350,
+                  400,
+                  450
+                ]
+              },
+              {
+                "when": [
+                  2,
+                  1,
+                  2
+                ],
+                "choices": [
+                  300,
+                  350,
+                  450
+                ]
+              },
+              {
+                "when": [
+                  2,
+                  2,
+                  1
+                ],
+                "choices": [
+                  300,
+                  350,
+                  400
+                ]
+              },
+              {
+                "when": [
+                  2,
+                  2,
+                  2
+                ],
+                "choices": [
+                  300,
+                  350
+                ]
+              }
+            ]
+          }
         },
         {
           "id": "material",
@@ -217,6 +371,18 @@
         {
           "kind": "input",
           "ref": "lw"
+        },
+        {
+          "kind": "input",
+          "ref": "extension"
+        },
+        {
+          "kind": "input",
+          "ref": "mechanism"
+        },
+        {
+          "kind": "input",
+          "ref": "series"
         },
         {
           "kind": "input",
