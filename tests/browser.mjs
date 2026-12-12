@@ -58,10 +58,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.5.0", { exact: true }).click();
+    await page.getByText("Версия 2.5.1", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.5.0", { exact: true }).click();
+    await page.getByText("Версия 2.5.1", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -256,19 +256,8 @@ test("статичен PWA проект, локално хранилище и р
     await ceiling.fill("18.25");
     await calculatorDialog.getByText("Монтажна позиция: 42,5", { exact: true }).waitFor();
     await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
-    if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    else await context.addInitScript(() => {
-      navigator.clipboard.writeText = async value => { window.workcalcTestClipboard = value; };
-    });
-    if (engine === "webkit") await page.evaluate(() => {
-      navigator.clipboard.writeText = async value => { window.workcalcTestClipboard = value; };
-    });
-    const copied = () => page.evaluate(chromium =>
-      chromium ? navigator.clipboard.readText() : window.workcalcTestClipboard, engine === "chromium");
     await more();
-    await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
-    await calculatorDialog.getByText("Резултатите са копирани.", { exact: true }).waitFor();
-    assert.equal(await copied(), "Тест на конструктора\nМонтажна позиция: 42,5");
+    assert.equal(await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).count(), 0);
 
     await page.reload();
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
@@ -420,9 +409,7 @@ test("статичен PWA проект, локално хранилище и р
         assert.deepEqual(await rendered.allTextContents(), expected);
       }
       await more();
-      await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
-      await calculatorDialog.getByText("Резултатите са копирани.", { exact: true }).waitFor();
-      assert.equal(await copied(), [calculatorName, ...expected].join("\n"));
+      assert.equal(await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).count(), 0);
       await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
       await calculatorDialog.getByRole("button", { name: "Затвори", exact: true }).click();
     }

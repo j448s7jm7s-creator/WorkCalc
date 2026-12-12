@@ -137,7 +137,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function testForm(
     definition: Calculator,
     onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
-    onResults?: (text: string) => void,
     onLock?: (id: string, locked: boolean, value: number) => Promise<Calculator | undefined>,
     images: ReadonlyMap<string, Blob> = new Map(),
   ): HTMLFormElement {
@@ -504,9 +503,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       const message = fieldError ?? formulaError ?? unavailable.values().next().value;
       error.hidden = !message;
       error.textContent = message ?? "";
-      const ids = definition.layout === undefined ? entries.keys() : resultElements.keys();
-      const lines = [...ids].flatMap(id => unavailable.has(id) ? [] : [entries.get(id)!]);
-      onResults?.(resultClipboardText(definition.name, lines));
+      content.querySelector(".calculator-copy-fallback")?.remove();
       for (const section of sections) if (section.button) {
         const ready = section.ids.every(id => entries.has(id) && !unavailable.has(id));
         section.text = ready ? resultClipboardText(section.name, section.ids.map(id => entries.get(id)!)) : "";
@@ -531,9 +528,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const writes = new CalculatorWrites();
     activeWrites = writes;
     let revision = 0;
-    let clipboardText = "";
-    const copy = action("Копирай резултатите", () => void copyResults(clipboardText, view));
-    copy.classList.add("calculator-copy");
     const view = testForm(record.definition, patch => {
       const turn = ++revision;
       status.textContent = "";
@@ -547,10 +541,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         return false;
       });
       return write;
-    }, text => {
-      clipboardText = text;
-      copy.disabled = !text;
-      content.querySelector(".calculator-copy-fallback")?.remove();
     }, (id, locked, value) => {
       const turn = ++revision;
       const write = writes.enqueue(() => updateCalculatorValues(database, record.id, new Map([[id, value]]), new Map([[id, locked]]))).then(definition => {
@@ -576,9 +566,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     summary.textContent = "⋯";
     summary.setAttribute("aria-label", "Още действия");
     const secondary = document.createElement("div");
-    for (const item of [copy, ...Array.from(actions.querySelectorAll<HTMLButtonElement>("button")).filter(button =>
+    for (const item of Array.from(actions.querySelectorAll<HTMLButtonElement>("button")).filter(button =>
       ["Редактирай структурата", "Експортирай JSON", "Връзки"].includes(button.textContent ?? ""),
-    )]) {
+    )) {
       secondary.append(item);
       item.addEventListener("click", () => { menu.open = false; });
     }

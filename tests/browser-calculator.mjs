@@ -59,7 +59,7 @@ test(`въвеждане и надеждност на калкулатора в 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.WORKCALC_LIVE_URL || `http://127.0.0.1:${server.address().port}/`);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
-    assert.equal(await page.locator("#app-version").textContent(), "2.5.0");
+    assert.equal(await page.locator("#app-version").textContent(), "2.5.1");
     await page.evaluate(async definition => {
       const storage = await import("./storage.js");
       const db = await storage.openLibrary();
@@ -164,14 +164,8 @@ test(`въвеждане и надеждност на калкулатора в 
     if (binaryFixture) assert.equal(await dialog.getByRole("img", { name: drawing.alt }).evaluate(img => img.naturalWidth), 1);
     await field(1).fill("");
     await check("—", "1850", "—");
-    await page.evaluate(() => {
-      // Capture the value passed to the browser clipboard API in both engines.
-      navigator.clipboard.writeText = async value => { window.workcalcCopied = value; };
-    });
     await dialog.locator("summary[aria-label='Още действия']").click();
-    await dialog.getByRole("button", { name: "Копирай резултатите", exact: true }).click();
-    assert.equal(await page.evaluate(() => window.workcalcCopied), "Проверка на размерите\nТочен размер: 1850");
-    await dialog.locator("summary[aria-label='Още действия']").click();
+    assert.equal(await dialog.getByRole("button", { name: "Копирай резултатите", exact: true }).count(), 0);
     await dialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
     const sheet = number => dialog.getByRole("region", { name: `Формула ${number}`, exact: true });
     const first = sheet(1);
