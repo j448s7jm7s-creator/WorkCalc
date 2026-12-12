@@ -1,3 +1,5 @@
+import { validateInputActivation } from "./input-activation.js";
+import type { ActiveWhen } from "./input-activation.js";
 import { expandLinkedValues, validateLinkedInputs } from "./linked-inputs.js";
 import type { LinkedInputs } from "./linked-inputs.js";
 import { validDocumentStyle } from "./document-style.js";
@@ -17,7 +19,7 @@ export type Expression = number | { ref: string } | { op: string; args: Expressi
   { table: string; key: Expression } | { if: [Condition, Expression, Expression] };
 type Condition = { op: string; args: [Expression, Expression] };
 type Label = { id: string; label: string; unit?: string };
-export type Parameter = Label & { style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
+export type Parameter = Label & { activeWhen?: ActiveWhen; style?: DocumentStyle; default: number; min?: number; max?: number; step?: number; abbreviation?: string; choices?: number[]; choiceLabels?: string[] | Record<string, string>; locked?: boolean };
 export type CombinedResult = {
   parts: string[];
   separator: string;
@@ -96,10 +98,15 @@ export function validateCalculator(value: unknown): Calculator {
   }
 
   for (const item of array(shape.parameters, "parameters", 0, 40)) {
-    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style"]);
+    const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style", "activeWhen"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
     if (Object.hasOwn(row, "style") && !validDocumentStyle(row.style)) invalid(key, "невалиден стил");
+    if (Object.hasOwn(row, "activeWhen")) {
+      const rule = object(row.activeWhen, key, ["ref", "equals"]);
+      id(rule.ref, key);
+      number(rule.equals, key);
+    }
     const initial = number(row.default, key);
     const min = Object.hasOwn(row, "min") ? number(row.min, key) : -Infinity;
     const max = Object.hasOwn(row, "max") ? number(row.max, key) : Infinity;
@@ -238,6 +245,7 @@ export function validateCalculator(value: unknown): Calculator {
     }
   }
   const calculator = value as Calculator;
+  validateInputActivation(calculator);
   validateLinkedInputs(calculator);
   if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
   // A numeric value can be stored even when a formula is outside its domain.

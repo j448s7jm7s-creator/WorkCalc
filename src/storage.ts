@@ -1,3 +1,4 @@
+import { inputActive } from "./input-activation.js";
 import { linkedFields, linkedGroup } from "./linked-inputs.js";
 import { assignImportedTags, attachPresentation, emptyTags, presentationKey, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
@@ -602,6 +603,10 @@ export function updateCalculatorValues(
         }
         for (const field of [...record.definition.parameters, ...record.definition.constants]) {
           if (field.locked && lockChanges.get(field.id) !== false) changes.delete(field.id);
+        }
+        const stored = new Map(record.definition.parameters.map(field => [field.id, field.default]));
+        for (const field of record.definition.parameters) {
+          if (!inputActive(field, id => changes.get(id) ?? stored.get(id) ?? NaN)) changes.delete(field.id);
         }
         definition = withCalculatorValues(record.definition, changes);
         for (const field of [...definition.parameters, ...definition.constants]) {

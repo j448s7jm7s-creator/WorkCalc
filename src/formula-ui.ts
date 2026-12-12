@@ -1,3 +1,6 @@
+import { validateLinkedInputs } from "./linked-inputs.js";
+import { isDirectResult } from "./formula-builder.js";
+import type { LinkedOffset } from "./linked-inputs.js";
 import { CalculatorError } from "./calculator-input.js";
 import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
@@ -79,13 +82,43 @@ export function formulaEditor(
   linkTitle.textContent = "Свързани числови полета";
   const linkControls = document.createElement("div");
   links.append(linkTitle, linkControls);
-  root.append(name, links, sheets);
+  const activation = document.createElement("details");
+  const activationTitle = document.createElement("summary");
+  activationTitle.textContent = "Условно деактивиране";
+  const activationControls = document.createElement("div");
+  activation.append(activationTitle, activationControls);
+  root.append(name, links, activation, sheets);
+
+  function renderActivation(): void {
+    activationControls.replaceChildren();
+    for (const field of draft.parameters.filter(field => !linkedGroup(draft, field.id))) {
+      const row = document.createElement("div");
+      const source = document.createElement("select");
+      source.setAttribute("aria-label", `Активирай · ${field.label}`);
+      source.add(new Option("Винаги активно", ""));
+      for (const candidate of draft.parameters) if (candidate !== field && !candidate.activeWhen && !linkedGroup(draft, candidate.id)) {
+        source.add(new Option(candidate.label, candidate.id));
+      }
+      source.value = field.activeWhen?.ref ?? "";
+      const equals = input(`Равно на · ${field.label}`, String(field.activeWhen?.equals ?? ""), true);
+      equals.disabled = !source.value;
+      function change(): void {
+        equals.disabled = !source.value;
+        if (!source.value) delete field.activeWhen;
+        else field.activeWhen = { ref: source.value, equals: parseDecimal(equals.value) };
+        refreshStructure();
+      }
+      source.onchange = equals.oninput = change;
+      row.append(document.createTextNode(field.label), source, equals);
+      activationControls.append(row);
+    }
+  }
 
   function changeLinked(id: string, value: number, source: HTMLInputElement): boolean {
     const group = linkedGroup(draft, id);
     if (!group) return false;
     let values: Map<string, number>;
-    try { values = linkedValues(draft, group, id, value); }
+    try { values = linkedValues({ ...draft, formulas: currentFormulas() }, group, id, value); }
     catch {
       values = new Map(linkedFields(group).map(key => [key, NaN]));
     }
@@ -124,7 +157,7 @@ export function formulaEditor(
       }));
       linkControls.append(row);
     }
-    const available = draft.parameters.filter(field => !field.choices && !linkedGroup(draft, field.id));
+    const available = draft.parameters.filter(field => !field.choices && !field.activeWhen && !linkedGroup(draft, field.id));
     if (available.length < 2) return;
     const base = document.createElement("select");
     base.setAttribute("aria-label", "Основно поле");
@@ -137,20 +170,35 @@ export function formulaEditor(
         const offset = input(`Отместване · ${field.label}`, "", true);
         offset.placeholder = "Отместване в мм или друга мерна единица";
         offset.dataset.linkOffset = field.id;
-        label.append(field.label, offset);
+        const formula = document.createElement("select");
+        formula.setAttribute("aria-label", `Формула за отместване · ${field.label}`);
+        formula.dataset.offsetFormula = field.id;
+        formula.add(new Option("Постоянно отместване", ""));
+        for (const row of rows.filter(row => !isDirectResult(row))) {
+          formula.add(new Option(resultName(row) || `Формула ${rows.indexOf(row) + 1}`, row.id));
+        }
+        formula.onchange = () => { offset.disabled = !!formula.value; };
+        label.append(field.label, offset, formula);
         members.append(label);
       }
     }
     base.onchange = chooseMembers;
     chooseMembers();
     linkControls.append(base, members, button("Свържи полетата", () => {
-      const offsets = Object.fromEntries([...members.querySelectorAll<HTMLInputElement>("[data-link-offset]")]
-        .filter(control => control.value.trim()).map(control => [control.dataset.linkOffset!, parseDecimal(control.value)]));
+      const offsets: Record<string, LinkedOffset> = Object.fromEntries([...members.querySelectorAll<HTMLInputElement>("[data-link-offset]")]
+        .filter(control => !control.disabled && control.value.trim()).map(control => [control.dataset.linkOffset!, parseDecimal(control.value)]));
+      for (const select of members.querySelectorAll<HTMLSelectElement>("[data-offset-formula]")) {
+        if (select.value) offsets[select.dataset.offsetFormula!] = { ref: select.value };
+      }
       if (!Object.keys(offsets).length) return;
       const group = { base: base.value, offsets };
       const main = parameter(base.value)!;
       try {
-        const values = linkedValues(draft, group, main.id, main.default);
+        const model = build();
+        const values = linkedValues(model, group, main.id, main.default);
+        validateLinkedInputs({ ...model, linkedInputs: [...model.linkedInputs ?? [], group],
+          parameters: model.parameters.map(field => values.has(field.id)
+            ? { ...field, default: values.get(field.id)!, locked: main.locked === true } : field) });
         for (const [id, value] of values) {
           const field = parameter(id)!;
           field.default = value;
@@ -183,12 +231,14 @@ export function formulaEditor(
 
   const outputs = new Map<string, { output: HTMLOutputElement; expression: HTMLElement }>();
   const session = new CalculatorSession(draft);
-  function refreshStructure(): void {
-    const formulas = rows.flatMap(row => {
+  function currentFormulas(): Calculator["formulas"] {
+    return rows.flatMap(row => {
       try { return [{ id: row.id, expression: compileFormula(row.tokens) }]; }
       catch { return []; }
     });
-    session.replaceStructure({ ...draft, formulas });
+  }
+  function refreshStructure(): void {
+    session.replaceStructure({ ...draft, formulas: currentFormulas() });
     updateResults();
   }
   function updateResults(): void {
@@ -575,6 +625,7 @@ export function formulaEditor(
     refreshStructure();
     renderOtherFields();
     renderLinkedGroups();
+    renderActivation();
   }
   render();
   return { element: root, build };

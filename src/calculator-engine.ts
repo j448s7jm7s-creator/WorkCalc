@@ -1,3 +1,4 @@
+import { inputActive } from "./input-activation.js";
 import { arithmetic, comparisons } from "./calculator-math.js";
 import { CalculatorError, checkedInput, checkedNumber, invalid } from "./calculator-input.js";
 import type { Calculator, Expression } from "./calculator.js";
@@ -27,7 +28,9 @@ export class CalculatorGraph {
   constructor(definition: Calculator, operations?: ReadonlyMap<string, (...values: number[]) => number>) {
     const tables = new Map(definition.tables.map(table => [table.id, new Map(table.rows)]));
     for (const field of definition.parameters) {
-      this.#sources.set(field.id, () => checkedInput(field, this.#inputs.get(field.id) ?? field.default));
+      this.#sources.set(field.id, () => inputActive(field, ref => this.value(ref))
+        ? checkedInput(field, this.#inputs.get(field.id) ?? field.default) : 0);
+      if (field.activeWhen) this.#depend(field.activeWhen.ref, field.id);
     }
     for (const field of definition.constants) {
       this.#sources.set(field.id, () => checkedNumber(this.#inputs.get(field.id) ?? field.value, field.id));
@@ -61,11 +64,15 @@ export class CalculatorGraph {
     for (const { id, expression } of definition.formulas) {
       this.#sources.set(id, compile(expression));
       for (const source of expressionReferences(expression)) {
-        const targets = this.#dependents.get(source) ?? new Set<string>();
-        targets.add(id);
-        this.#dependents.set(source, targets);
+        this.#depend(source, id);
       }
     }
+  }
+
+  #depend(source: string, target: string): void {
+    const targets = this.#dependents.get(source) ?? new Set<string>();
+    targets.add(target);
+    this.#dependents.set(source, targets);
   }
 
   setInput(id: string, value: number): void {

@@ -1,3 +1,4 @@
+import { expandLinkedValues } from "./linked-inputs.js";
 import { expressionReferences } from "./calculator-engine.js";
 import { CalculatorError, validateCalculator } from "./calculator.js";
 import type { Calculator, CalculatorResult, Expression } from "./calculator.js";
@@ -133,7 +134,10 @@ export function applyFormulaRows(calculator: Calculator, rows: FormulaRow[], reo
     const indexes = new Map(calculator.results.map((row, index) => [row.id, index]));
     outputs.sort((a, b) => (indexes.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (indexes.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   }
-  return validateCalculator({ ...calculator, formulas, results: outputs });
+  const candidate = { ...calculator, formulas, results: outputs };
+  const computed = expandLinkedValues(candidate, new Map());
+  return validateCalculator({ ...candidate, parameters: candidate.parameters.map(field =>
+    computed.has(field.id) ? { ...field, default: computed.get(field.id)! } : field) });
 }
 
 export function assertUnused(rows: FormulaRow[], id: string): void {

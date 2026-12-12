@@ -1,0 +1,268 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "TANDEM — твърдо дъно и дъно в нут",
+      "description": "Пример. Дължина на предна царга = LW − 42 мм е работно допускане. POSISTOP се записва отделно и не участва във формулите без зададено правило.",
+      "parameters": [
+        {
+          "id": "lw",
+          "label": "Светъл отвор LW",
+          "unit": "мм",
+          "default": 564,
+          "min": 100
+        },
+        {
+          "id": "nl",
+          "label": "Номинална дължина NL",
+          "unit": "мм",
+          "default": 500,
+          "min": 100
+        },
+        {
+          "id": "material",
+          "label": "Дебелина на материала",
+          "unit": "мм",
+          "default": 16,
+          "min": 1
+        },
+        {
+          "id": "bottomType",
+          "label": "Вид дъно",
+          "default": 0,
+          "choices": [
+            0,
+            1
+          ],
+          "choiceLabels": [
+            "Твърдо дъно",
+            "Дъно в нут"
+          ]
+        },
+        {
+          "id": "groove",
+          "label": "Дебелина на нута",
+          "unit": "мм",
+          "default": 3,
+          "min": 0,
+          "activeWhen": {
+            "ref": "bottomType",
+            "equals": 1
+          }
+        },
+        {
+          "id": "front",
+          "label": "Височина на предна и задна царга",
+          "unit": "мм",
+          "default": 100,
+          "min": 0
+        },
+        {
+          "id": "side",
+          "label": "Височина на странична царга",
+          "unit": "мм",
+          "default": 113,
+          "min": 0
+        },
+        {
+          "id": "posistop",
+          "label": "POSISTOP",
+          "unit": "мм",
+          "default": 0,
+          "min": 0
+        }
+      ],
+      "constants": [],
+      "tables": [],
+      "linkedInputs": [
+        {
+          "base": "front",
+          "offsets": {
+            "side": {
+              "ref": "sideOffset"
+            }
+          }
+        }
+      ],
+      "formulas": [
+        {
+          "id": "frontLength",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "lw"
+              },
+              42
+            ]
+          }
+        },
+        {
+          "id": "sideOffset",
+          "expression": {
+            "op": "add",
+            "args": [
+              13,
+              {
+                "ref": "groove"
+              }
+            ]
+          }
+        },
+        {
+          "id": "bottomWidth",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "bottomType"
+                  },
+                  1
+                ]
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "ref": "frontLength"
+                  },
+                  20
+                ]
+              },
+              {
+                "ref": "frontLength"
+              }
+            ]
+          }
+        },
+        {
+          "id": "bottomLength",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "bottomType"
+                  },
+                  1
+                ]
+              },
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "nl"
+                  },
+                  12
+                ]
+              },
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "op": "sub",
+                    "args": [
+                      {
+                        "ref": "nl"
+                      },
+                      11
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      2,
+                      {
+                        "ref": "material"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "frontLengthResult",
+          "label": "Дължина на предна царга",
+          "unit": "мм",
+          "ref": "frontLength"
+        },
+        {
+          "id": "bottomWidthResult",
+          "label": "Широчина на дъното",
+          "unit": "мм",
+          "ref": "bottomWidth"
+        },
+        {
+          "id": "bottomLengthResult",
+          "label": "Дължина на дъното",
+          "unit": "мм",
+          "ref": "bottomLength"
+        },
+        {
+          "id": "offsetInternal",
+          "label": "Отместване на страничната царга",
+          "ref": "sideOffset",
+          "hidden": true
+        }
+      ],
+      "layout": [
+        {
+          "kind": "input",
+          "ref": "lw"
+        },
+        {
+          "kind": "input",
+          "ref": "nl"
+        },
+        {
+          "kind": "input",
+          "ref": "material"
+        },
+        {
+          "kind": "input",
+          "ref": "bottomType"
+        },
+        {
+          "kind": "input",
+          "ref": "groove"
+        },
+        {
+          "kind": "input",
+          "ref": "front"
+        },
+        {
+          "kind": "input",
+          "ref": "side"
+        },
+        {
+          "kind": "input",
+          "ref": "posistop"
+        },
+        {
+          "kind": "section",
+          "text": "Размери за дъното"
+        },
+        {
+          "kind": "result",
+          "ref": "frontLengthResult"
+        },
+        {
+          "kind": "result",
+          "ref": "bottomWidthResult"
+        },
+        {
+          "kind": "result",
+          "ref": "bottomLengthResult"
+        }
+      ]
+    }
+  ]
+}

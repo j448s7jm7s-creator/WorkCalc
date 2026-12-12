@@ -10,7 +10,7 @@ const isolated = process.env.WORKCALC_PREVIEW === "1";
 const dist = new URL(isolated ? "dist-preview/" : "dist/", root);
 const { version } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 const publicAssets = [
-  "index.html", "styles.css", "manifest.webmanifest", "icons", "pdfjs", "formats/calculator-v1.schema.json", "formats/tandembox-example.json", "formats/movento-example.json", "formats/movento-linked-inputs-example.json",
+  "index.html", "styles.css", "manifest.webmanifest", "icons", "pdfjs", "formats/calculator-v1.schema.json", "formats/tandembox-example.json", "formats/movento-example.json", "formats/tandem-example.json", "formats/movento-linked-inputs-example.json",
 ];
 
 await rm(dist, { recursive: true, force: true });
@@ -26,7 +26,7 @@ await writeFile(new URL("version.json", dist), JSON.stringify({ version }) + "\n
 for (const file of await readdir(new URL("src/", root))) {
   if (!file.endsWith(".ts") || file === "calculator-math.ts") continue;
   const source = await readFile(new URL(`src/${file}`, root), "utf8");
-  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-combined-results"') : source;
+  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-dynamic-inputs"') : source;
   await writeFile(new URL(file.replace(/\.ts$/, ".js"), dist), stripTypeScriptTypes(input));
 }
 

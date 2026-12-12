@@ -1,5 +1,6 @@
+import { inputActive } from "./input-activation.js";
 import { resultReferences } from "./calculator.js";
-import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
+import { dynamicGroup, linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle } from "./document-style-ui.js";
 import { readLibraryTags } from "./storage.js";
 import { tagKey } from "./library-tags.js";
@@ -174,6 +175,28 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const setLinkedText = new Map<string, (value?: number) => void>();
     const setLinkedLock = new Map<string, (locked: boolean, pending: boolean) => void>();
     const groupErrors = new Map<string, string>();
+    const dynamicGroups = definition.linkedInputs?.filter(dynamicGroup) ?? [];
+    const pendingDrivers = new Map<string, number>();
+    const currentInputs = () => new Map(fields.map(({ parameter, read }) => [parameter.id, read()]));
+    function updateGroup(group: NonNullable<Calculator["linkedInputs"]>[number], id: string, value: number): void {
+      const current = currentInputs();
+      const resolved = linkedValues(definition, group, id, value, current);
+      for (const [member, next] of resolved) if (member !== id) setLinkedText.get(member)!(next);
+      groupErrors.delete(group.base);
+    }
+    function refreshDynamicGroups(): boolean {
+      let valid = true;
+      for (const group of dynamicGroups) {
+        try {
+          updateGroup(group, group.base, currentInputs().get(group.base)!);
+        } catch (error) {
+          valid = false;
+          groupErrors.set(group.base, (error as Error).message);
+          for (const child of Object.keys(group.offsets)) setLinkedText.get(child)!();
+        }
+      }
+      return valid;
+    }
     const fields = inputs.map(parameter => {
       const label = document.createElement("label");
       const caption = displayCaption(parameter.label, parameter.abbreviation);
@@ -200,31 +223,49 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
       input.value = input instanceof HTMLInputElement
         ? String(parameter.default).replace(".", ",") : String(parameter.default);
-      const read = () => parseDecimal(input.value);
+      let inactive = false;
+      let savedText = input.value;
+      let lockControl: ReturnType<typeof calculatorLock> | undefined;
+      let locked = parameter.locked === true;
+      const read = () => parseDecimal(inactive ? savedText : input.value);
+      function setActive(active: boolean): void {
+        if (inactive === !active) return;
+        inactive = !active;
+        if (input instanceof HTMLSelectElement) {
+          if (inactive) input.add(new Option("–", ""));
+          else if (input.options[input.options.length - 1]?.value === "") input.remove(input.options.length - 1);
+        }
+        input.value = previousText = inactive ? (input instanceof HTMLInputElement ? "–" : "") : savedText;
+        input.disabled = inactive || (input instanceof HTMLSelectElement && locked);
+        if (lockControl) lockControl.button.disabled = inactive;
+      }
       let previousText = input.value;
       const group = linkedGroup(definition, parameter.id);
       if (group) setLinkedText.set(parameter.id, value => {
         input.value = previousText = value === undefined ? "" : String(value).replace(".", ",");
       });
       function changed(): void {
-        if (input.value === previousText) return;
+        if (inactive || input.value === previousText) return;
         previousText = input.value;
         const value = read();
+        pendingDrivers.delete(parameter.id);
         // Validate the edited field separately so one draft cannot block another write.
         let patch: Map<string, number> | undefined;
         try {
           const checked = checkedInput(parameter, value);
-          if (group) {
-            for (const [id, next] of linkedValues(definition, group, parameter.id, checked)) {
-              if (id !== parameter.id) setLinkedText.get(id)!(next);
-            }
-            groupErrors.delete(group.base);
-          }
-          patch = new Map([[parameter.id, checked]]);
+          savedText = input.value;
+          if (!group && dynamicGroups.length) pendingDrivers.set(parameter.id, checked);
+          if (group) updateGroup(group, parameter.id, checked);
+          else if (!refreshDynamicGroups()) throw new CalculatorError("Невалидно отместване на свързано поле.");
+          patch = new Map([...pendingDrivers, [parameter.id, checked]]);
+          pendingDrivers.clear();
         } catch (error) {
+          if (!group) refreshDynamicGroups();
           if (group) {
             groupErrors.set(group.base, (error as Error).message);
-            for (const id of linkedFields(group)) if (id !== parameter.id) setLinkedText.get(id)!();
+            for (const id of linkedFields(group)) if (id !== parameter.id && (!dynamicGroup(group) || id !== group.base)) {
+              setLinkedText.get(id)!();
+            }
           }
         }
         void onValue?.(patch);
@@ -254,8 +295,8 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       if (onLock) {
         const row = document.createElement("div");
         row.className = "calculator-number-row";
-        let locked = parameter.locked === true;
-        const lock = calculatorLock(input, caption, locked, async next => {
+        const lock = lockControl = calculatorLock(input, caption, locked, async next => {
+          if (inactive || (group && groupErrors.has(group.base))) return;
           changed();
           let value: number;
           try { value = checkedInput(parameter, read()); }
@@ -291,7 +332,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         }
         fieldElements.set(parameter.id, row);
       } else fieldElements.set(parameter.id, label);
-      return { parameter, read, input };
+      return { parameter, read, input, setActive };
     });
     const resultElements = new Map<string, { caption: HTMLElement; value: HTMLElement; note: HTMLElement; expression: HTMLElement }>();
     const formulaElements = new Map<string, { expression: HTMLElement; value: HTMLOutputElement }>();
@@ -381,7 +422,15 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     function evaluate(): void {
       const values = new Map<string, number>();
       let fieldError = groupErrors.values().next().value as string | undefined;
-      for (const { parameter, input, read } of fields) {
+      const raw = currentInputs();
+      for (const { parameter, input, read, setActive } of fields) {
+        const active = inputActive(parameter, id => raw.get(id) ?? NaN);
+        setActive(active);
+        if (!active) {
+          values.set(parameter.id, read());
+          input.removeAttribute("aria-invalid");
+          continue;
+        }
         try {
           const group = linkedGroup(definition, parameter.id);
           if (group && groupErrors.has(group.base)) throw new CalculatorError(groupErrors.get(group.base)!);
