@@ -8,13 +8,10 @@ const engine = process.env.WORKCALC_BROWSER || "chromium";
 const { [engine]: browserType } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
 const fixture = new URL("../public/formats/movento-example.json", import.meta.url);
 
-test("MOVENTO cut list updates, copies its section, persists and edits through the constructor", async () => {
+test("MOVENTO cut list updates without copy buttons, persists and edits through the constructor", async () => {
   const browser = await browserType.launch(engine === "chromium" ? { executablePath: process.env.SHOPDRAW_CHROMIUM } : {});
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.cutList = text; } } });
-    });
     await page.goto(process.env.WORKCALC_TEST_URL || "http://127.0.0.1:3199/");
     const dialog = page.locator("#calculators-dialog");
     const arranged = dialog.locator(".calculator-arranged");
@@ -48,13 +45,9 @@ test("MOVENTO cut list updates, copies its section, persists and edits through t
       await rows.first().getByText(`${expected} мм — 1 бр.`, { exact: true }).waitFor();
     }
     await heights.nth(4).fill("");
-    const copy = arranged.getByRole("button", { name: "Копирай разкроя · Готов разкрой" });
-    assert.ok(await copy.isDisabled());
+    assert.equal(await arranged.getByRole("button", { name: /Копирай разкроя/ }).count(), 0);
     await heights.nth(4).fill("250");
     await dialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
-    await copy.click();
-    assert.equal(await page.evaluate(() => window.cutList),
-      "Готов разкрой\nПредна царга: 518 / 214 мм — 1 бр.\nСтранична царга: 490 / 228 мм — 2 бр. · С фалц\nФазерно дъно: 542 / 488 мм — 1 бр.");
     await page.reload();
     await open();
     await rows.first().getByText("518 / 214 мм — 1 бр.", { exact: true }).waitFor();

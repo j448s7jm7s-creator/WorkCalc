@@ -233,7 +233,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 #calculator-content input, #calculator-content select, #calculator-content textarea { min-width: 0; max-width: 100%; }
 #calculator-content select { min-height: 44px; }
 #calculator-actions .button { max-width: 100%; }
-.calculator-copy-fallback { margin-top: .75rem; }
 
 #document-links-content { display: grid; gap: .55rem; margin-bottom: .65rem; }
 #document-links-content select { width: 100%; min-width: 0; min-height: 44px; font: inherit; }

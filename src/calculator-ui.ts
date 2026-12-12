@@ -18,7 +18,7 @@ import type { LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
 import { calculatorLock } from "./calculator-lock.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
-import { calculatorResultState, displayCaption, parseDecimal, resultClipboardText, resultDescription } from "./calculator-display.js";
+import { calculatorResultState, displayCaption, parseDecimal, resultDescription } from "./calculator-display.js";
 import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, checkedInput } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 import { listCalculators, readCalculator, readCalculatorImages, saveCalculators, updateCalculatorValues } from "./storage.js";
@@ -376,9 +376,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     error.hidden = true;
     const items = definition.layout === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition);
     form.classList.add("calculator-arranged");
-    const sections: { name: string; ids: string[]; last?: HTMLElement; text: string; button?: HTMLButtonElement }[] = [];
-    let section: typeof sections[number] = { name: definition.name, ids: [], text: "" };
-    sections.push(section);
     for (const item of items) {
       if (item.kind === "input") {
         form.append(fieldElements.get(item.ref)!);
@@ -410,8 +407,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         result.className = "calculator-inline-result";
         if (output?.combined) {
           result.classList.add("calculator-combined-result");
-          section.ids.push(item.ref);
-          section.last = result;
           result.append(caption, value, note);
         } else result.append(caption, ": ", value, toggle, description);
         resultElements.set(item.ref, { caption, value, note, expression: description });
@@ -426,22 +421,8 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         row.append(expression, value);
         form.append(row);
       } else if (!("ref" in item)) {
-        if (item.kind === "section" || item.kind === "resultHeading") {
-          section = { name: item.text, ids: [], text: "" };
-          sections.push(section);
-        }
         form.append(layoutContent(item, images, true));
       }
-    }
-    for (const section of sections) if (section.last) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "button";
-      button.textContent = "Копирай разкроя";
-      button.setAttribute("aria-label", `Копирай разкроя · ${section.name}`);
-      button.onclick = () => void copyResults(section.text, form);
-      section.last.after(button);
-      section.button = button;
     }
     if (!resultElements.size && definition.layout === undefined) {
       const empty = document.createElement("p");
@@ -473,7 +454,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           fieldError ??= (cause as Error).message;
         }
       }
-      const { entries, display, unavailable } = calculatorResultState(definition, values, session);
+      const { display, unavailable } = calculatorResultState(definition, values, session);
       const numberFormat = new Intl.NumberFormat("bg", { maximumSignificantDigits: 12 });
       function format(key: string): string {
         const outcome = session.outcome(key);
@@ -503,12 +484,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       const message = fieldError ?? formulaError ?? unavailable.values().next().value;
       error.hidden = !message;
       error.textContent = message ?? "";
-      content.querySelector(".calculator-copy-fallback")?.remove();
-      for (const section of sections) if (section.button) {
-        const ready = section.ids.every(id => entries.has(id) && !unavailable.has(id));
-        section.text = ready ? resultClipboardText(section.name, section.ids.map(id => entries.get(id)!)) : "";
-        section.button.disabled = !ready;
-      }
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
     refreshChoices();
@@ -584,42 +559,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         await navigation.openPDF(id);
       },
     });
-  }
-  async function copyResults(text: string, view: HTMLElement): Promise<void> {
-    if (!text) return;
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        if (view.isConnected) status.textContent = "Резултатите са копирани.";
-        return;
-      } catch {
-        // The text remains available through the selection fallback.
-      }
-    }
-    if (!view.isConnected) return;
-    const label = document.createElement("label");
-    label.textContent = "Текст на резултатите";
-    const field = document.createElement("textarea");
-    field.readOnly = true;
-    field.rows = 3;
-    field.value = text;
-    label.append(field);
-    content.querySelector(".calculator-copy-fallback")?.remove();
-    label.className = "calculator-copy-fallback";
-    content.append(label);
-    field.focus();
-    field.select();
-    try {
-      if (document.execCommand("copy")) {
-        label.remove();
-        actions.querySelector<HTMLElement>("summary")?.focus();
-        status.textContent = "Резултатите са копирани.";
-        return;
-      }
-    } catch {
-      // The selected text can also be copied through the system menu.
-    }
-    status.textContent = "Копирайте избрания текст от системното меню.";
   }
   function visual(
     record: SavedCalculator | undefined, back: () => void,
