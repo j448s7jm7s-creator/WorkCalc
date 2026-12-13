@@ -36,6 +36,8 @@ type Destination = { parentId?: string | null; pdfId?: string };
 export function setupCalculators(database: IDBDatabase, navigation: LibraryNavigation) {
   const opener = document.querySelector<HTMLButtonElement>("#calculators-open")!;
   const dialog = document.querySelector<HTMLDialogElement>("#calculators-dialog")!;
+  const header = document.querySelector<HTMLElement>("#calculator-header")!;
+  const title = document.querySelector<HTMLHeadingElement>("#calculators-title")!;
   const content = document.querySelector<HTMLDivElement>("#calculator-content")!;
   const actions = document.querySelector<HTMLDivElement>("#calculator-actions")!;
   const status = document.querySelector<HTMLParagraphElement>("#calculator-status")!;
@@ -53,12 +55,25 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     actions.append(button);
     return button;
   }
-  function reset(): void {
+  function backAction(label: string, handler: () => void): void {
+    const button = action(label, handler);
+    button.classList.add("back-button");
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "← ";
+    button.prepend(arrow);
+    header.prepend(button);
+  }
+
+  function reset(heading = "Калкулатори"): void {
+    header.querySelector(".back-button")?.remove();
+    title.textContent = heading;
     activeWrites = undefined;
     dialog.classList.remove("is-building", "is-using");
     content.replaceChildren();
     actions.replaceChildren();
     status.textContent = "";
+    dialog.scrollTop = 0;
   }
   function report(error: unknown): void {
     status.textContent = error instanceof CalculatorError ? error.message :
@@ -68,11 +83,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   async function run(work: () => Promise<void>): Promise<void> {
     if (busy) return;
     busy = true;
-    content.inert = actions.inert = true;
+    header.inert = content.inert = actions.inert = true;
     status.textContent = "";
     try { await work(); }
     catch (error) { report(error); }
-    finally { busy = false; content.inert = actions.inert = false; }
+    finally { busy = false; header.inert = content.inert = actions.inert = false; }
   }
   async function exportFile(records: SavedCalculator[]): Promise<void> {
     try {
@@ -99,7 +114,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function home(message = ""): void {
     reset();
     status.textContent = message;
-    action("Затвори", () => dialog.close());
+    backAction("Затвори", () => dialog.close());
     action("Нов калкулатор", () => visual(undefined, home));
     action("Импортирай JSON", () => chooseFile(home));
     action("Постави JSON", () => pasteJSON(home));
@@ -491,11 +506,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     return form;
   }
   function show(record: SavedCalculator, images: ReadonlyMap<string, Blob>, back = () => home()): void {
-    reset();
+    reset(record.definition.name);
     const mismatches = incompatibleOutputs(record.definition);
     if (mismatches.length) {
       status.textContent = `Проверка за съвместимост: различен резултат за ${mismatches.join(", ")}. Оригиналният калкулатор е запазен.`;
-      action("Назад", back);
+      backAction("Назад", back);
       action("Експортирай оригиналния JSON", () => void exportFile([record]));
       return;
     }
@@ -528,8 +543,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       });
       return write;
     }, images);
+    view.querySelector("h3")?.remove();
     content.append(view);
-    actions.prepend(action("Назад", () => void run(async () => { await writes.settled(); }).then(back)));
+    backAction("Назад", () => void run(async () => { await writes.settled(); }).then(back));
     action("Редактирай структурата", () => void run(async () => { await writes.settled(); visual(record, () => show(record, images, back), undefined, images); }));
     action("Експортирай JSON", () => void run(async () => { await writes.settled(); exportFile([record]); }));
     const quick = action("Чертеж", () => {});
@@ -587,10 +603,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       return validateCalculator(previous ? { ...definition, layout: arrangeCalculator(definition, previous) } : definition);
     }
     function showEditor(): void {
-      reset();
+      reset(original?.name ?? "Нов калкулатор");
       dialog.classList.add("is-building");
       content.append(arrangement?.element ?? editor.element);
-      action("Назад", back);
+      backAction("Назад", back);
       action(arrangement ? "Формули" : "Подредба", () => {
         try {
           if (arrangement) {
@@ -634,7 +650,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     definition: Calculator, id: string | undefined, back: () => void, draft?: string,
     destination: Destination = { parentId: navigation.folder() },
   ): void {
-    reset();
+    reset(definition.name);
     const label = document.createElement("label");
     label.textContent = "Определение на калкулатора (JSON)";
     const area = document.createElement("textarea");
@@ -643,7 +659,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     area.value = draft ?? encodeCalculators([definition]);
     label.append(area);
     content.append(label);
-    action("Отказ", back);
+    backAction("Отказ", back);
     action("Преглед и тест", () => {
       try {
         const [candidate, second] = decodeCalculators(area.value);
@@ -673,7 +689,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     }
     test.append(testForm(definitions[0]));
     content.append(test);
-    action("Назад", back);
+    backAction("Назад", back);
     action("Потвърди запис", async () => {
       let saved: string[] | undefined;
       await run(async () => { saved = await saveCalculators(database, definitions, id, destination); });
@@ -691,7 +707,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     await run(async () => {
       const record = await readCalculator(database, id);
       if (!record) {
-        action("Затвори", () => dialog.close());
+        backAction("Затвори", () => dialog.close());
         throw new CalculatorError("Калкулаторът не е намерен.");
       }
       show(record, await readCalculatorImages(database, record), () => dialog.close());
@@ -737,7 +753,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     area.value = draft;
     label.append(area);
     content.append(label);
-    action("Отказ", back);
+    backAction("Отказ", back);
     action("Преглед и тест", () => {
       try {
         preview(decodeCalculators(area.value), undefined, () => pasteJSON(back, destination, area.value),
@@ -761,7 +777,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     if (!dialog.open) {
       dialog.showModal();
       reset();
-      action("Затвори", closeImport);
+      backAction("Затвори", closeImport);
     }
     void run(async () => preview(await readCalculatorFiles(files), undefined, request.back, request.destination,
       request.back === closeImport ? closeImport : undefined));

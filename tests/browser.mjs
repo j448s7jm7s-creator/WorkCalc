@@ -55,13 +55,20 @@ test("статичен PWA проект, локално хранилище и р
     const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));
+    async function visibleBack(control) {
+      assert.equal(await control.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(191, 255, 0)");
+      assert.ok(await control.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        return bounds.top >= 0 && bounds.bottom < innerHeight;
+      }));
+    }
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.5.2", { exact: true }).click();
+    await page.getByText("Версия 2.5.3", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.5.2", { exact: true }).click();
+    await page.getByText("Версия 2.5.3", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -165,6 +172,7 @@ test("статичен PWA проект, локално хранилище и р
       try { return (await listEntries(db)).some(entry => entry.name === "Схема.pdf" && entry.lastPage === 4); }
       finally { db.close(); }
     });
+    await visibleBack(page.locator("#pdf-close"));
     const downloadPending = page.waitForEvent("download");
     await page.getByRole("button", { name: "Изтегли" }).click();
     const download = await downloadPending;
@@ -203,7 +211,7 @@ test("статичен PWA проект, локално хранилище и р
     const calculatorGuide = await readFile(new URL("../CALCULATOR_FORMAT.md", import.meta.url), "utf8");
     const calculatorJSON = calculatorGuide.split("## Пример за два калкулатора")[1].match(/```json\n([\s\S]+?)\n```/u)[1];
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
-    const calculatorDialog = page.getByRole("dialog", { name: "Калкулатори" });
+    const calculatorDialog = page.locator("#calculators-dialog");
     await calculatorDialog.getByText("Все още няма записани калкулатори.").waitFor();
     const calculatorFile = page.waitForEvent("filechooser");
     await calculatorDialog.getByRole("button", { name: "Импортирай JSON" }).click();
@@ -322,6 +330,7 @@ test("статичен PWA проект, локално хранилище и р
       el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
     });
     await note.getByText("Запазено", { exact: true }).waitFor();
+    await visibleBack(note.locator("#note-close"));
     assert.equal(await text.locator("img, script").count(), 0);
     await note.getByRole("button", { name: "Назад към библиотеката" }).click();
     await search.fill("РАЗМЕР M6");
@@ -378,7 +387,7 @@ test("статичен PWA проект, локално хранилище и р
       if (count === 2) {
         const ready = calculatorDialog.locator(".calculator-arranged");
         assert.deepEqual(await ready.locator(":scope > :not([hidden])").evaluateAll(items => items.map(item => item.tagName)),
-          ["H3", "DIV", "DIV", "P", "HR", "DIV", "DIV", "P"]);
+          ["DIV", "DIV", "P", "HR", "DIV", "DIV", "P"]);
       }
       await page.reload();
       await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
@@ -490,7 +499,7 @@ test("статичен PWA проект, локално хранилище и р
     const arranged = calculatorDialog.locator(".calculator-arranged");
     await arranged.getByText("Вертикален размер: 140,5", { exact: true }).waitFor();
     assert.deepEqual(await arranged.locator(":scope > :not([hidden])").evaluateAll(items => items.map(item => item.tagName)),
-      ["H3", "H4", "DIV", "DIV", "P", "HR", "H5", "P", "BUTTON", "DIV", "P", "BUTTON", "BUTTON"]);
+      ["H4", "DIV", "DIV", "P", "HR", "H5", "P", "BUTTON", "DIV", "P", "BUTTON", "BUTTON"]);
     const shared = arranged.getByLabel("Общ отстъп", { exact: true });
     assert.equal(await shared.count(), 1);
     await shared.fill("101");
@@ -558,6 +567,47 @@ test("статичен PWA проект, локално хранилище и р
     await page.reload();
     await page.locator("#entries").getByRole("button", { name: "Blum AVENTOS HK-XS", exact: true }).waitFor();
     await page.locator("#entries").getByRole("button", { name: "План.pdf", exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(async () => {
+      const storage = await import("./storage.js");
+      const db = await storage.openLibrary();
+      await storage.createFolder(db, null, "Навигация");
+      const folder = (await storage.listEntries(db)).find(entry => entry.name === "Навигация");
+      await storage.createFolder(db, folder.id, "Я — Вложена папка");
+      for (let index = 0; index < 19; index++) await storage.createFolder(db, folder.id, `Папка ${index}`);
+      await storage.saveCalculators(db, [{
+        name: "Я — Дълъг калкулатор", parameters: [], constants: [{ id: "n", value: 1 }],
+        tables: [], formulas: [], results: [{ id: "out", label: "Стойност", ref: "n" }],
+        layout: Array.from({ length: 30 }, () => ({ kind: "text", text: "Дълъг документ за превъртане." })),
+      }], undefined, { parentId: folder.id });
+      db.close();
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Навигация", exact: true }).click();
+    const parentTitle = page.locator("#folder-title");
+    const back = page.locator("#back");
+    const child = page.getByRole("button", { name: "Я — Вложена папка", exact: true });
+    await child.scrollIntoViewIfNeeded();
+    const position = await page.evaluate(() => window.scrollY);
+    assert.ok(position > 0);
+    await visibleBack(back);
+    await child.click();
+    assert.equal(await parentTitle.textContent(), "Я — Вложена папка");
+    await back.click();
+    assert.equal(await parentTitle.textContent(), "Навигация");
+    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - position) < 3);
+    await page.getByRole("button", { name: "Я — Дълъг калкулатор", exact: true }).click();
+    const calculatorBack = calculatorDialog.getByRole("button", { name: "Назад", exact: true });
+    await calculatorBack.waitFor();
+    assert.equal(await calculatorDialog.locator("#calculators-title").textContent(), "Я — Дълъг калкулатор");
+    const openedAt = await page.evaluate(() => window.scrollY);
+    await calculatorDialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    assert.ok(await calculatorDialog.evaluate(el => el.scrollTop > 100));
+    await visibleBack(calculatorBack);
+    await calculatorBack.click();
+    await calculatorDialog.waitFor({ state: "hidden" });
+    assert.equal(await parentTitle.textContent(), "Навигация");
+    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - openedAt) < 3);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

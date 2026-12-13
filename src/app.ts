@@ -125,11 +125,16 @@ void registerPWA(offlineStatus, {
   settle: settleLibraryWrites,
 });
 
-function showFolder(id: string | null): void {
+const folderScroll = new Map<string | null, number>();
+function showFolder(id: string | null, goingBack = false): void {
+  if (!goingBack && !search.value && !tagFilter.size) folderScroll.set(current, window.scrollY);
   search.value = "";
   current = id;
   render();
-  folderTitle.focus();
+  folderTitle.focus({ preventScroll: true });
+  const position = goingBack ? folderScroll.get(id) : undefined;
+  if (position === undefined) library.scrollIntoView();
+  else window.scrollTo(0, position);
 }
 
 function render(): void {
@@ -147,7 +152,7 @@ function render(): void {
   const pdfs = results.filter(({ entry }) => entry.kind === "pdf").length;
   const count = results.filter(({ entry }) => entry.kind === "calculator").length;
   pdfCount.textContent = count ? `${pdfs} PDF · ${count} калк.` : `${pdfs} PDF`;
-  back.hidden = !folder || !!query;
+  back.hidden = !folder;
   addMenu.hidden = !!query;
   thumbnailObserver.disconnect();
   for (const url of thumbnailURLs) URL.revokeObjectURL(url);
@@ -402,12 +407,18 @@ async function change(action: () => Promise<unknown>, inDialog = false): Promise
 }
 
 async function openLibraryNote(entry: Entry): Promise<void> {
-  try { await openNote(database, entry, refresh); }
+  const position = window.scrollY;
+  try {
+    await openNote(database, entry, async () => {
+      await refresh();
+      window.scrollTo(0, position);
+    });
+  }
   catch (error) { storageStatus.textContent = errorMessage(error); }
 }
 
 search.oninput = render;
-back.onclick = () => showFolder(entries.find(entry => entry.id === current)?.parentId ?? null);
+back.onclick = () => showFolder(entries.find(entry => entry.id === current)?.parentId ?? null, true);
 newFolder.onclick = () => nameDialog();
 newCalculator.onclick = () => calculators.create();
 newNote.onclick = async () => {
