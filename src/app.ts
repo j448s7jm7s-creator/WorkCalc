@@ -109,7 +109,7 @@ function showSelection(): void {
 let submit: (() => Promise<void>) | undefined;
 
 async function settleLibraryWrites(): Promise<boolean> {
-  if (!database || busy || document.querySelector("dialog[open]")) return false;
+  if (!database || busy || document.body.classList.contains("calculator-screen-open") || document.querySelector("dialog[open]")) return false;
   const transaction = database.transaction(Array.from(database.objectStoreNames), "readwrite");
   return new Promise(resolve => {
     transaction.oncomplete = () => resolve(true);
@@ -455,7 +455,21 @@ async function load(): Promise<void> {
     search.disabled = false;
     zipButton.disabled = false;
     newNote.disabled = newCalculator.disabled = false;
-    calculators = setupCalculators(database, { folder: () => current, refresh, openPDF: openDocument, move: id => moveDialog([id]) });
+    calculators = setupCalculators(database, {
+      folder: () => current, refresh, openPDF: openDocument, move: id => moveDialog([id]),
+      position: () => ({ folder: current, scroll: window.scrollY, query: search.value, tags: [...tagFilter] }),
+      restore: ({ folder, scroll, query, tags }) => {
+        current = folder;
+        search.value = query;
+        tagFilter.clear();
+        for (const tag of tags) tagFilter.add(tag);
+        render();
+        folderTitle.focus({ preventScroll: true });
+        window.scrollTo(0, scroll);
+        // Keep the viewport after the browser finishes restoring its history entry.
+        requestAnimationFrame(() => { if (!document.body.classList.contains("calculator-screen-open")) window.scrollTo(0, scroll); });
+      },
+    });
     updateBackupReminder = setupBackups(database, () => entries.length > 0, refresh);
   } catch (error) {
     storageStatus.textContent = error instanceof LibraryError ? error.message : "Локалното хранилище не е достъпно.";

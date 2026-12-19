@@ -12,7 +12,7 @@ test("manifest and installation icons", async () => {
   assert.equal(manifest.name, "WorkCalc");
   assert.equal(manifest.short_name, "WorkCalc");
   assert.equal(manifest.id, "./");
-  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "2.5.3" });
+  assert.deepEqual(JSON.parse(await readFile(new URL("version.json", dist), "utf8")), { version: "2.6.0" });
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.display, "standalone");
@@ -35,6 +35,8 @@ test("worker precaches app resources, isolates cache, and handles offline naviga
   let claimed = false;
   let offline = false;
   let badDeployment = true;
+  let activationRequests = 0;
+  let windows = [{ id: "requester", url: scope }];
   async function fetchAsset(request) {
     if (offline) throw new Error("Offline");
     assert.ok(request.url.startsWith(scope));
@@ -51,7 +53,8 @@ test("worker precaches app resources, isolates cache, and handles offline naviga
     fetch: fetchAsset,
     self: {
       registration: { scope },
-      clients: { claim() { claimed = true; } },
+      clients: { claim() { claimed = true; }, async matchAll() { return windows; } },
+      skipWaiting() { activationRequests++; return new Promise(() => {}); },
       addEventListener: (type, handler) => handlers.set(type, handler),
     },
     caches: {
@@ -80,6 +83,20 @@ test("worker precaches app resources, isolates cache, and handles offline naviga
   await dispatch("install");
   assert.equal(cachesByName.has(previous), true);
   assert.equal(claimed, false);
+  const responses = [];
+  const requestActivation = () => new Promise(resolve => handlers.get("message")({
+    data: "activate-update", source: windows[0],
+    ports: [{ postMessage: value => responses.push(value) }],
+    waitUntil: resolve,
+  }));
+  windows.push({ id: "second-window", url: scope });
+  await requestActivation();
+  assert.equal(responses.pop(), "other-windows");
+  assert.equal(activationRequests, 0);
+  windows.pop();
+  await requestActivation();
+  assert.equal(responses.pop(), "activating");
+  assert.equal(activationRequests, 1);
   await dispatch("activate");
   assert.ok(claimed);
   assert.ok(!cachesByName.has(previous));
@@ -95,7 +112,7 @@ test("worker precaches app resources, isolates cache, and handles offline naviga
     return result;
   }
 
-  for (const path of ["", "?offline=1", "index.html"]) {
+  for (const path of ["", "?offline=1", "index.html", "#calculator=test"]) {
     assert.match(await (await intercepted(path, "navigate")).text(), /Библиотеката е празна/);
   }
   for (const path of ["app.js", "storage.js", "styles.css", "pwa.js", "version.json", "icons/apple-touch-icon.png"]) {

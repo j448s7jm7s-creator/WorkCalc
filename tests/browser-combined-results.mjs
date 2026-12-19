@@ -36,7 +36,7 @@ test("MOVENTO cut list updates without copy buttons, persists and edits through 
       await dialog.waitFor({ state: "hidden" });
     }
     await open();
-    await arranged.getByRole("combobox").selectOption("18");
+    await arranged.locator('[role="radio"][value="18"]').click();
     await rows.first().getByText("518 / 100 мм — 1 бр.", { exact: true }).waitFor();
     await rows.nth(1).getByText("С фалц", { exact: true }).waitFor();
     const heights = arranged.locator("input");
@@ -49,7 +49,7 @@ test("MOVENTO cut list updates without copy buttons, persists and edits through 
     await heights.nth(4).fill("250");
     await dialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
     await page.reload();
-    await open();
+    await rows.first().waitFor();
     await rows.first().getByText("518 / 214 мм — 1 бр.", { exact: true }).waitFor();
     await dialog.getByLabel("Още действия", { exact: true }).click();
     const download = page.waitForEvent("download");

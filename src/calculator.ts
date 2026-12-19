@@ -13,7 +13,7 @@ import type { CalculationOutcome } from "./calculator-engine.js";
 import { CalculatorError, checkedNumber as number, invalid } from "./calculator-input.js";
 import { arithmetic as math, comparisons } from "./calculator-math.js";
 export { CalculatorError, checkedInput } from "./calculator-input.js";
-import { imageReferences } from "./calculator-images.js";
+import { assetReferences } from "./calculator-images.js";
 import { validateLayout } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 
@@ -299,7 +299,7 @@ export function decodeCalculators(source: string): Calculator[] {
   if (envelope.format !== "shopdraw-calculators" || envelope.version !== 1) invalid("JSON", "неподдържан формат или версия");
   return array(envelope.calculators, "calculators", 1, MAX_BATCH).map(value => {
     const calculator = validateCalculator(value);
-    if (imageReferences(calculator).size) invalid("JSON", "липсват вградени изображения");
+    if (assetReferences(calculator).size) invalid("JSON", "липсват вградени файлове");
     return calculator;
   });
 }
@@ -326,7 +326,7 @@ export function encodeCalculators(calculators: Calculator[]): string {
   const envelope = { format: "shopdraw-calculators", version: 1, calculators };
   for (const calculator of calculators) {
     validateCalculator(calculator);
-    if (imageReferences(calculator).size) invalid("JSON", "липсват вградени изображения");
+    if (assetReferences(calculator).size) invalid("JSON", "липсват вградени файлове");
   }
   return JSON.stringify(envelope, null, 2) + "\n";
 }

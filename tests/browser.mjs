@@ -65,10 +65,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.5.3", { exact: true }).click();
+    await page.getByText("Версия 2.6.0", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.5.3", { exact: true }).click();
+    await page.getByText("Версия 2.6.0", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -268,8 +268,6 @@ test("статичен PWA проект, локално хранилище и р
     assert.equal(await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).count(), 0);
 
     await page.reload();
-    await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
-    await calculatorDialog.getByRole("button", { name: "Тест на конструктора", exact: true }).click();
     await calculatorDialog.getByText("Монтажна позиция: 42,5", { exact: true }).waitFor();
     assert.equal(await ceiling.inputValue(), "18,25");
     assert.equal(await calculatorDialog.getByLabel("Име на калкулатора").count(), 0);
@@ -390,8 +388,6 @@ test("статичен PWA проект, локално хранилище и р
           ["DIV", "DIV", "P", "HR", "DIV", "DIV", "P"]);
       }
       await page.reload();
-      await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
-      await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
       await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
       assert.deepEqual(await rendered.allTextContents(), expected);
       if (count === 2 && process.env.WORKCALC_SCREENSHOTS) {
@@ -405,8 +401,6 @@ test("статичен PWA проект, локално хранилище и р
         await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
         assert.equal(await input.getAttribute("readonly"), "");
         await page.reload();
-        await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
-        await calculatorDialog.getByRole("button", { name: calculatorName, exact: true }).click();
         assert.equal(await input.getAttribute("readonly"), "");
         assert.equal(await input.inputValue(), "564");
         await calculatorDialog.getByRole("button", { name: "Отключи Вход 1", exact: true }).click();
@@ -420,7 +414,7 @@ test("статичен PWA проект, локално хранилище и р
       await more();
       assert.equal(await calculatorDialog.getByRole("button", { name: "Копирай резултатите", exact: true }).count(), 0);
       await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
-      await calculatorDialog.getByRole("button", { name: "Затвори", exact: true }).click();
+      await calculatorDialog.waitFor({ state: "hidden" });
     }
     await page.setViewportSize({ width: 320, height: 640 });
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
@@ -455,7 +449,7 @@ test("статичен PWA проект, локално хранилище и р
     await layout.getByRole("textbox", { name: "Пояснение", exact: true }).fill("37 мм от предния кант.");
     await addLayout("Изображение");
     const picture = await readFile(new URL("icons/icon-192.png", dist));
-    await calculatorDialog.locator('.calculator-layout-editor input[type=file]').setInputFiles({
+    await calculatorDialog.locator('.calculator-layout-editor input[type=file][accept^="image/"]').setInputFiles({
       name: "scheme.png", mimeType: "image/png", buffer: picture,
     });
     await layout.getByRole("textbox", { name: "Описание на изображението" }).fill("Техническа схема");
@@ -477,7 +471,7 @@ test("статичен PWA проект, локално хранилище и р
     assert.ok(largePicture.length > 512 * 1024);
     for (let index = 1; index <= 2; index++) {
       await addLayout("Изображение");
-      await calculatorDialog.locator('.calculator-layout-editor input[type=file]').setInputFiles({
+      await calculatorDialog.locator('.calculator-layout-editor input[type=file][accept^="image/"]').setInputFiles({
         name: `detail-${index}.png`, mimeType: "image/png", buffer: largePicture,
       });
       await layout.getByRole("textbox", { name: "Описание на изображението" }).nth(index).fill(`Детайл ${index}`);
@@ -511,8 +505,6 @@ test("статичен PWA проект, локално хранилище и р
     if (engine === "webkit") offlineAtOrigin = true;
     else await context.setOffline(true);
     await page.reload();
-    await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
-    await calculatorDialog.getByRole("button", { name: "Blum AVENTOS HK-XS", exact: true }).click();
     await arranged.getByText("Вертикален размер: 141,5", { exact: true }).waitFor();
     const schemeImage = arranged.getByRole("img", { name: "Техническа схема" });
     await schemeImage.scrollIntoViewIfNeeded();
@@ -547,7 +539,8 @@ test("статичен PWA проект, локално хранилище и р
     await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
     await arranged.getByRole("heading", { name: "Монтаж на страницата", exact: true }).waitFor();
     assert.equal(await arranged.getByText("Незаписана промяна", { exact: true }).count(), 0);
-    await page.reload();
+    await calculatorDialog.getByRole("button", { name: "Назад", exact: true }).click();
+    await calculatorDialog.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
     await calculatorDialog.getByRole("button", { name: "Премести Blum AVENTOS HK-XS", exact: true }).click();
     await modal.getByRole("button", { name: "Чертежи", exact: true }).click();
@@ -600,14 +593,14 @@ test("статичен PWA проект, локално хранилище и р
     const calculatorBack = calculatorDialog.getByRole("button", { name: "Назад", exact: true });
     await calculatorBack.waitFor();
     assert.equal(await calculatorDialog.locator("#calculators-title").textContent(), "Я — Дълъг калкулатор");
-    const openedAt = await page.evaluate(() => window.scrollY);
-    await calculatorDialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    assert.ok(await calculatorDialog.evaluate(el => el.scrollTop > 100));
+    const openedAt = await page.evaluate(() => history.state.position.scroll);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    assert.ok(await page.evaluate(() => window.scrollY > 100));
     await visibleBack(calculatorBack);
     await calculatorBack.click();
     await calculatorDialog.waitFor({ state: "hidden" });
     assert.equal(await parentTitle.textContent(), "Навигация");
-    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - openedAt) < 3);
+    await page.waitForFunction(scroll => Math.abs(window.scrollY - scroll) < 3, openedAt);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

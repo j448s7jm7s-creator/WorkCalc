@@ -3,17 +3,17 @@ import { freshFormulaId } from "./formula-builder.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
 import { appendNote } from "./note-dom.js";
 import { validateNote } from "./note-format.js";
-import { automaticCalculatorLayout } from "./calculator-presentation.js";
+import { presentedCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
-import { rasterBlob } from "./calculator-images.js";
-import { arrangeCalculator, calculatorOutputs, safeLayoutLink } from "./calculator-layout.js";
+import { calculatorAssetBlob, decodeCalculatorAsset, rasterBlob } from "./calculator-images.js";
+import { calculatorOutputs, safeLayoutLink } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 
 const contentLabels = {
   section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", richText: "Форматиран текст",
-  table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", resultHeading: "Заглавие на резултати",
+  table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", pdf: "PDF документ", resultHeading: "Заглавие на резултати",
 } as const;
 
 function showImage(source: Blob | string, alt: string): void {
@@ -107,7 +107,21 @@ function renderTable(item: Extract<LayoutItem, { kind: "table" }>): HTMLElement 
 
 export function layoutContent(
   item: Exclude<LayoutItem, { ref: string }>, images: ReadonlyMap<string, Blob>, enlarge = false,
+  report: (error: unknown) => void = () => {},
 ): HTMLElement {
+  if (item.kind === "pdf") {
+    const source = item.assetId ? images.get(item.assetId) : item.data;
+    const open = button(item.name, () => {
+      if (!source) return;
+      void import("./viewer.js").then(({ showEmbeddedPDF }) =>
+        showEmbeddedPDF(item.name, typeof source === "string" ? decodeCalculatorAsset(source) : source),
+      ).catch(report);
+    });
+    open.classList.add("calculator-pdf-attachment");
+    open.disabled = !source;
+    if (!source) open.textContent = `${item.name} — файлът липсва`;
+    return open;
+  }
   if (item.kind === "image") {
     const source = item.data ?? images.get(item.assetId!);
     if (!source) {
@@ -169,12 +183,12 @@ function button(label: string, handler: () => void, symbol = label): HTMLButtonE
 export function editCalculatorLayout(
   definition: Calculator, previous: LayoutItem[] | undefined, report: (error: unknown) => void, images: Map<string, Blob>,
 ) {
-  const items = (previous === undefined ? automaticCalculatorLayout(definition) : arrangeCalculator(definition, previous)).map(item => ({ ...item }));
+  const items = presentedCalculatorLayout({ ...definition, layout: previous }).map(item => ({ ...item }));
   const fields = new Map([
     ...definition.parameters.map(field => [field.id, displayCaption(field.label, field.abbreviation)] as const),
     ...definition.constants.map(field => [field.id, field.id] as const),
   ]);
-  const results = new Map(calculatorOutputs(definition).map((result, index) =>
+  const results = new Map(calculatorOutputs(definition).filter(result => !result.hidden).map((result, index) =>
     [result.id, resultDescription(result.label) || `Резултат ${index + 1}`] as const));
   const combined = structuredClone(definition.results.filter(row => row.combined));
   const sources: [string, string][] = [
@@ -197,11 +211,16 @@ export function editCalculatorLayout(
   picker.type = "file";
   picker.accept = "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp";
   picker.hidden = true;
+  const pdfPicker = document.createElement("input");
+  pdfPicker.type = "file";
+  pdfPicker.accept = "application/pdf,.pdf";
+  pdfPicker.hidden = true;
   let reading = false;
+  let pdfReplacement: Extract<LayoutItem, { kind: "pdf" }> | undefined;
   let replacement: Extract<LayoutItem, { kind: "image" }> | undefined;
   const tableDrafts = new WeakMap<LayoutItem, string>();
   const noteDrafts = new WeakMap<LayoutItem, string>();
-  const formulaOptions = new Map<string, HTMLButtonElement>();
+  const referenceOptions: { kind: "input" | "result" | "formula"; ref: string; control: HTMLButtonElement }[] = [];
 
   function editorField(label: string, value: string, change: (value: string) => void, multiline = false): HTMLElement {
     const field = multiline ? document.createElement("textarea") : document.createElement("input");
@@ -214,8 +233,8 @@ export function editCalculatorLayout(
 
   function render(focusIndex?: number, focusControl = "primary"): void {
     list.replaceChildren();
-    for (const [id, control] of formulaOptions) {
-      control.disabled = items.some(item => item.kind === "formula" && item.ref === id);
+    for (const { kind, ref, control } of referenceOptions) {
+      control.disabled = items.some(item => item.kind === kind && item.ref === ref);
     }
     for (const [index, item] of items.entries()) {
       const row = document.createElement("li");
@@ -252,6 +271,10 @@ export function editCalculatorLayout(
           value => { tableDrafts.set(item, value); }, true);
         field.dataset.control = "primary";
         row.append(field);
+      } else if (item.kind === "pdf") {
+        const name = editorField("Име на PDF файла", item.name, value => { item.name = value; });
+        name.dataset.control = "primary";
+        row.append(name, layoutContent(item, images, false, report));
       } else if ("text" in item || item.kind === "image") {
         const field = item.kind === "text" ? document.createElement("textarea") : document.createElement("input");
         const image = item.kind === "image";
@@ -292,11 +315,17 @@ export function editCalculatorLayout(
         replacement = item;
         picker.click();
       }));
-      if (!("ref" in item) || item.kind === "formula" || combinedResult) controls.append(button("Премахни елемента", () => {
+      if (item.kind === "pdf") controls.append(button("Смени PDF файла", () => {
+        if (reading) return;
+        pdfReplacement = item;
+        pdfPicker.click();
+      }));
+      if (item.kind !== "input") controls.append(button("Премахни елемента", () => {
         if (combinedResult) combined.splice(combined.indexOf(combinedResult), 1);
         items.splice(index, 1);
         render(Math.min(index, items.length - 1));
       }, "×"));
+      if (definition.parameters.length) row.append(conditionEditor(item));
       row.append(controls);
       list.append(row);
     }
@@ -306,6 +335,49 @@ export function editCalculatorLayout(
         row?.querySelector<HTMLElement>("button:not(:disabled)") ?? summary;
       target.focus();
     }
+  }
+
+  function conditionEditor(item: LayoutItem): HTMLElement {
+    const panel = document.createElement("details");
+    const toggle = document.createElement("summary");
+    toggle.textContent = "Условие за показване";
+    const field = document.createElement("select");
+    field.setAttribute("aria-label", "Условие за показване");
+    field.add(new Option("Винаги", ""));
+    for (const parameter of definition.parameters) field.add(new Option(parameter.label, parameter.id));
+    field.value = item.when?.ref ?? "";
+    const value = document.createElement("input");
+    value.inputMode = "decimal";
+    value.setAttribute("aria-label", "Равно на");
+    value.value = item.when ? String(item.when.equals) : "";
+    const choices = document.createElement("select");
+    choices.setAttribute("aria-label", "Равно на");
+    const update = () => {
+      const parameter = definition.parameters.find(row => row.id === field.value);
+      choices.hidden = !parameter?.choices;
+      value.hidden = !parameter || !!parameter.choices;
+      choices.replaceChildren(...(parameter?.choices ?? []).map((option, index) => new Option(
+        (Array.isArray(parameter?.choiceLabels) ? parameter.choiceLabels[index] : parameter?.choiceLabels?.[String(option)]) ?? String(option),
+        String(option),
+      )));
+      if (item.when) choices.value = String(item.when.equals);
+    };
+    field.onchange = () => {
+      const parameter = definition.parameters.find(row => row.id === field.value);
+      if (parameter) item.when = { ref: parameter.id, equals: parameter.default };
+      else delete item.when;
+      value.value = item.when ? String(item.when.equals) : "";
+      update();
+    };
+    value.oninput = () => {
+      if (item.when) item.when = { ...item.when, equals: value.value.trim() ? Number(value.value.replace(",", ".")) : NaN };
+    };
+    choices.onchange = () => {
+      if (item.when) item.when = { ...item.when, equals: Number(choices.value) };
+    };
+    update();
+    panel.append(toggle, field, value, choices);
+    return panel;
   }
 
   function addItem(item: LayoutItem): void {
@@ -332,12 +404,20 @@ export function editCalculatorLayout(
       replacement = undefined;
       picker.click();
     }),
+    button(contentLabels.pdf, () => {
+      if (reading) return;
+      pdfReplacement = undefined;
+      pdfPicker.click();
+    }),
   );
-  for (const { id } of definition.formulas) {
-    const option = button(`Добави формула · ${id}`, () => addItem({ kind: "formula", ref: id }));
-    formulaOptions.set(id, option);
-    options.append(option);
+  function option(kind: "input" | "result" | "formula", ref: string, label: string): void {
+    const control = button(label, () => addItem({ kind, ref }));
+    referenceOptions.push({ kind, ref, control });
+    options.append(control);
   }
+  for (const [ref, name] of fields) option("input", ref, `Добави поле · ${name}`);
+  for (const [ref, name] of results) option("result", ref, `Добави резултат · ${name}`);
+  for (const { id } of definition.formulas) option("formula", id, `Добави формула · ${id}`);
   picker.onchange = async () => {
     const target = replacement;
     replacement = undefined;
@@ -355,24 +435,48 @@ export function editCalculatorLayout(
       else {
         const index = items.indexOf(target);
         if (index < 0) return;
-        items[index] = { kind: "image", assetId, alt: target.alt };
+        items[index] = { kind: "image", assetId, alt: target.alt, ...(target.when && { when: target.when }) };
         render(index);
       }
     } catch (error) { report(error); }
     finally { reading = false; }
   };
+  pdfPicker.onchange = async () => {
+    const target = pdfReplacement;
+    pdfReplacement = undefined;
+    const file = pdfPicker.files?.[0];
+    pdfPicker.value = "";
+    if (!file) return;
+    reading = true;
+    try {
+      const blob = await calculatorAssetBlob("pdf", file);
+      if (!blob) throw new CalculatorError("Изберете PDF файл до 48 MiB.");
+      if (!root.isConnected) return;
+      const assetId = crypto.randomUUID();
+      images.set(assetId, blob);
+      const item: LayoutItem = {
+        kind: "pdf", name: target?.name ?? file.name, assetId, ...(target?.when && { when: target.when }),
+      };
+      if (!target) addItem(item);
+      else {
+        const index = items.indexOf(target);
+        if (index >= 0) { items[index] = item; render(index); }
+      }
+    } catch (error) { report(error); }
+    finally { reading = false; }
+  };
   add.append(summary, options);
-  root.append(heading, list, add, picker);
+  root.append(heading, list, add, picker, pdfPicker);
   render();
   return {
     element: root,
     combined,
     get items() {
-      if (reading) throw new CalculatorError("Изчакайте обработката на изображението.");
+      if (reading) throw new CalculatorError("Изчакайте обработката на файла.");
       return items.map(item => {
         const note = noteDrafts.get(item);
         if (note !== undefined) {
-          try { return { kind: "richText", content: validateNote(JSON.parse(note)) }; }
+          try { return { kind: "richText", content: validateNote(JSON.parse(note)), ...(item.when && { when: item.when }) }; }
           catch { throw new CalculatorError("Невалиден структуриран форматиран текст."); }
         }
         const draft = tableDrafts.get(item);
@@ -380,7 +484,7 @@ export function editCalculatorLayout(
         try {
           const value = JSON.parse(draft);
           if (!value || Array.isArray(value) || typeof value !== "object" || Object.hasOwn(value, "kind")) throw new Error();
-          return { ...value, kind: "table" };
+          return { ...value, kind: "table", ...(item.when && { when: item.when }) };
         } catch { throw new CalculatorError("Таблица: въведете JSON обект с rows и по избор headers и caption."); }
       });
     },

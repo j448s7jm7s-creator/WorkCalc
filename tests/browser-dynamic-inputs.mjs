@@ -18,7 +18,8 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
     const content = await readFile(fixture, "utf8");
     const model = JSON.parse(content).calculators[0];
     const open = () => page.locator("#entries").getByRole("button", { name: model.name, exact: true }).click();
-    const mode = arranged.getByRole("combobox", { name: "Вид дъно" });
+    const mode = arranged.getByRole("radiogroup", { name: "Вид дъно" });
+    const choose = value => mode.locator(`[role="radio"][value="${value}"]`).click();
     const groove = arranged.getByRole("textbox", { name: /Дебелина на нута/ });
     const front = arranged.getByRole("textbox", { name: /Височина на предна/ });
     const side = arranged.getByRole("textbox", { name: /Височина на странична/ });
@@ -41,7 +42,7 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
       await dialog.waitFor({ state: "hidden" });
     }
     await open();
-    await mode.selectOption("1");
+    await choose("1");
     assert.equal(await groove.inputValue(), "3");
     assert.equal(await side.inputValue(), "116");
     await groove.fill("4,5");
@@ -53,15 +54,15 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
     await arranged.getByRole("button", { name: /^Заключи Височина на странична/ }).click();
     await dialog.getByText("Полето е заключено.", { exact: true }).waitFor();
     assert.equal(await side.getAttribute("readonly"), "");
-    await mode.selectOption("0");
+    await choose("0");
     assert.equal(await side.inputValue(), "133");
     assert.equal(await groove.inputValue(), "–");
     assert.ok(await groove.isDisabled());
     await dialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
     await page.reload();
-    await open();
+    await groove.waitFor();
     assert.equal(await groove.inputValue(), "–");
-    await mode.selectOption("1");
+    await choose("1");
     assert.equal(await groove.inputValue(), "4,5");
     assert.equal(await side.inputValue(), "137,5");
     assert.equal(await side.getAttribute("readonly"), "");
@@ -87,7 +88,7 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
     await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
     await side.waitFor();
     assert.equal(await side.inputValue(), "137,5");
-    await mode.selectOption("0");
+    await choose("0");
     assert.equal(await side.inputValue(), "133");
     assert.ok(await groove.isDisabled());
 

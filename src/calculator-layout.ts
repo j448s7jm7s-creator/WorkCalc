@@ -3,10 +3,10 @@ import { validDocumentStyle } from "./document-style.js";
 import type { DocumentStyle } from "./document-style.js";
 import { validateNote } from "./note-format.js";
 import type { Note } from "./note-format.js";
-import { imageIdPattern, isImageData } from "./calculator-images.js";
+import { imageIdPattern, isImageData, maxCalculatorPDFTotal, pdfDataSize } from "./calculator-images.js";
 import type { Calculator, CalculatorResult } from "./calculator.js";
 
-export type LayoutItem =
+type LayoutBlock =
   | { kind: "input" | "result" | "formula"; ref: string }
   | { kind: "section" | "subtitle" | "text" | "resultHeading"; text: string; style?: DocumentStyle }
   | ({ kind: "richText" } & ({ html: string; content?: never } | { content: Note; html?: never }))
@@ -14,7 +14,10 @@ export type LayoutItem =
   | ({ kind: "link" } & ({ text: string; label?: never } | { label: string; text?: never }) &
     ({ href: string; url?: never } | { url: string; href?: never }))
   | { kind: "divider" }
-  | ({ kind: "image"; alt: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }));
+  | ({ kind: "image"; alt: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }))
+  | ({ kind: "pdf"; name: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }));
+export type LayoutCondition = { ref: string; equals: number };
+export type LayoutItem = LayoutBlock & { when?: LayoutCondition };
 const layoutLimit = 512 * 1024;
 
 export function calculatorOutputs(calculator: Calculator): CalculatorResult[] {
@@ -34,7 +37,7 @@ function defaultItems(calculator: Calculator): LayoutItem[] {
   ];
 }
 
-export function arrangeCalculator(calculator: Calculator, previous = calculator.layout ?? []): LayoutItem[] {
+export function arrangeCalculator(calculator: Calculator, previous = calculator.layout ?? [], appendMissing = true): LayoutItem[] {
   const defaults = defaultItems(calculator);
   const remaining = new Set(defaults.map(itemKey));
   const resultForFormula = new Map<string, string>();
@@ -53,7 +56,7 @@ export function arrangeCalculator(calculator: Calculator, previous = calculator.
   });
   // An explicit formula already displays the otherwise implicit result.
   for (const item of items) if (item.kind === "formula") remaining.delete(`result:formula:${item.ref}`);
-  return [...items, ...defaults.filter(item => remaining.has(itemKey(item)))];
+  return appendMissing ? [...items, ...defaults.filter(item => remaining.has(itemKey(item)))] : items;
 }
 
 function itemKey(item: LayoutItem): string {
@@ -80,10 +83,24 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
     ...calculatorOutputs(calculator).map(({ id }) => `result:${id}`),
     ...calculator.formulas.map(({ id }) => `formula:${id}`),
   ]);
+  const conditionInputs = new Map(calculator.parameters.map(parameter => [parameter.id, parameter]));
+  const assetKinds = new Map<string, string>();
+  let pdfBytes = 0;
   let bytes = 0;
   const encoder = new TextEncoder();
-  for (const [index, item] of value.entries()) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) fail("невалиден елемент");
+  for (const [index, raw] of value.entries()) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("невалиден елемент");
+    const { when, ...item } = raw;
+    if (Object.hasOwn(raw, "when")) {
+      const field = when && conditionInputs.get(when.ref);
+      if (!field || Object.keys(when).length !== 2 || !Number.isFinite(when.equals) ||
+        (field.choices && !field.choices.includes(when.equals))) fail("невалидно условие за показване");
+    }
+    if ((item.kind === "pdf" || item.kind === "image") && typeof item.assetId === "string") {
+      const previous = assetKinds.get(item.assetId);
+      if (previous && previous !== item.kind) fail("файлът е използван с несъвместими видове");
+      assetKinds.set(item.assetId, item.kind);
+    }
     switch (item.kind) {
       case "input":
       case "result":
@@ -130,11 +147,21 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
           !((typeof item.data === "string" && isImageData(item.data)) ||
             (typeof item.assetId === "string" && imageIdPattern.test(item.assetId)))) fail("невалидно изображение");
         break;
+      case "pdf": {
+        const size = typeof item.data === "string" ? pdfDataSize(item.data) : 0;
+        if (Object.keys(item).length !== 3 || !layoutText(item.name, 200) ||
+          /[\u0000-\u001f\u007f/\\]/u.test(item.name) || !/\.pdf$/iu.test(item.name) ||
+          !(size || (typeof item.assetId === "string" && imageIdPattern.test(item.assetId)))) fail("невалиден PDF файл");
+        pdfBytes += size;
+        if (pdfBytes > maxCalculatorPDFTotal) fail("вградените PDF файлове надхвърлят общо 128 MiB");
+        break;
+      }
       default:
         fail(`непознат вид елемент на позиция ${index + 1}: ${String(item.kind).slice(0, 60)}`);
     }
-    bytes += encoder.encode(JSON.stringify(item.kind === "image" && item.data
-      ? { kind: item.kind, alt: item.alt } : item)).length + 1;
+    const sizeMetadata = { ...raw };
+    if (item.kind === "image" || item.kind === "pdf") delete sizeMetadata.data;
+    bytes += encoder.encode(JSON.stringify(sizeMetadata)).length + 1;
     if (bytes > layoutLimit) fail("подредбата надхвърля 512 KiB");
   }
 }

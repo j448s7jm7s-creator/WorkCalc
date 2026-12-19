@@ -104,14 +104,14 @@
     <noscript>Включете JavaScript, за да използвате локалното хранилище и офлайн достъпа.</noscript>
   </main>
     <input id="calculator-files" type="file" accept=".json,application/json" multiple hidden>
-  <dialog id="calculators-dialog" aria-labelledby="calculators-title">
+  <section id="calculators-dialog" aria-labelledby="calculators-title" hidden>
     <header id="calculator-header" class="calculator-header">
       <h2 id="calculators-title">Калкулатори</h2>
     </header>
     <div id="calculator-content"></div>
     <p id="calculator-status" role="status"></p>
     <div id="calculator-actions" class="dialog-actions"></div>
-  </dialog>
+  </section>
   <dialog id="backup-dialog" aria-labelledby="backup-title">
     <h2 id="backup-title">Резервни копия</h2>
     <p id="backup-date"></p>

@@ -28,8 +28,10 @@ self.addEventListener("message", event => {
       reply.postMessage("other-windows");
       return;
     }
+    // Resolve the message event while activation is pending. Keeping this
+    // event alive until skipWaiting resolves can leave the worker installed.
+    void self.skipWaiting().catch(() => {});
     reply.postMessage("activating");
-    await self.skipWaiting();
   })());
 });
 
@@ -45,7 +47,10 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (event.request.mode === "navigate") url.search = "";
+  if (event.request.mode === "navigate") {
+    url.search = "";
+    url.hash = "";
+  }
   const asset = url.href === scope ? index : url.href;
   if (!urls.has(asset)) return;
 

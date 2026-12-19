@@ -54,7 +54,7 @@ test("MOVENTO import, live edits from each field, group lock, export and reopen"
     await dialog.getByText("Полето е заключено.", { exact: true }).waitFor();
     assert.ok((await fields.evaluateAll(nodes => nodes.map(node => node.readOnly))).every(Boolean));
     await page.reload();
-    await open();
+    await arranged.waitFor();
     await fields.first().waitFor();
     assert.deepEqual(await shown(), ["214,5", "228,5", "250,5"]);
     assert.ok((await fields.evaluateAll(nodes => nodes.map(node => node.readOnly))).every(Boolean));

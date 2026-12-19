@@ -49,7 +49,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await other.goto(url);
     await other.waitForFunction(() => !!navigator.serviceWorker.controller);
     let next;
-    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.1.0'].includes(oldVersion)) {
+    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.1.0', '2.5.3'].includes(oldVersion)) {
       await page.getByText(`Версия ${oldVersion}`, {exact:true}).click();
       await page.getByRole('button', {name:'Провери за обновяване'}).click();
       await page.getByText('Налична е нова версия.', {exact:true}).waitFor();
@@ -70,7 +70,25 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     }
     await next.waitForFunction(async version => !!navigator.serviceWorker.controller &&
       (await (await fetch('./version.json')).json()).version === version, newVersion);
-    await next.waitForFunction(version => document.querySelector('#app-version')?.textContent === version, newVersion);
+    await next.waitForFunction(version => document.querySelector('#app-version')?.textContent === version, newVersion).catch(async error => {
+      const current = await next.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const keys = await caches.keys();
+        const cacheVersions = [];
+        for (const key of keys) {
+          const cache = await caches.open(key);
+          const appVersion = await cache.match(new URL("version.json", location.href));
+          if (appVersion) cacheVersions.push(await appVersion.json());
+        }
+        return {
+          htmlVersion: document.querySelector('#app-version')?.textContent,
+          updateStatus: document.querySelector('#update-status')?.textContent,
+          active: registration?.active?.state, waiting: registration?.waiting?.state,
+          controller: navigator.serviceWorker.controller?.state, cacheVersions,
+        };
+      });
+      throw new Error(JSON.stringify(current), { cause: error });
+    });
     assert.equal(await next.locator('#app-version').textContent(),newVersion);
     const after=await next.evaluate(async ids => {
       const s=await import('./storage.js');

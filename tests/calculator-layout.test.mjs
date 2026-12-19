@@ -74,7 +74,7 @@ test("layout rejects unknown/duplicate placements, HTML image URLs and oversized
 });
 
 test("automatic groups keep independent inputs with the same caption and place shared inputs once", async () => {
-  const { automaticCalculatorLayout } = await import("../dist/calculator-presentation.js");
+  const { automaticCalculatorLayout, presentedCalculatorLayout } = await import("../dist/calculator-presentation.js");
   const calculator = {
     ...definition,
     parameters: [
@@ -91,20 +91,21 @@ test("automatic groups keep independent inputs with the same caption and place s
   };
   const expected = [
     { kind: "input", ref: "d1" }, { kind: "input", ref: "k" }, { kind: "result", ref: "out" },
-    { kind: "divider" }, { kind: "input", ref: "d2" }, { kind: "result", ref: "formula:two" },
-    { kind: "input", ref: "unused" },
+    { kind: "input", ref: "d2" }, { kind: "input", ref: "unused" },
   ];
   assert.deepEqual(automaticCalculatorLayout(validateCalculator(calculator)), expected);
-  assert.deepEqual(arrangeCalculator({ ...calculator, layout: expected }), expected);
+  const explicit = [{ kind: "input", ref: "d2" }, { kind: "result", ref: "formula:two" }];
+  assert.deepEqual(presentedCalculatorLayout(validateCalculator({ ...calculator, layout: explicit })),
+    [...explicit, expected[0], expected[1], expected[4]]);
   assert.deepEqual(automaticCalculatorLayout({ ...calculator, results: [{ ...calculator.results[0], hidden: true }] }),
-    [expected[4], expected[0], expected[1], expected[5], expected[6]]);
+    [expected[0], expected[3], expected[1], expected[4]]);
 });
 
 
 test("the public schema declares every implemented layout kind", async () => {
   const schema = JSON.parse(await readFile(new URL("../dist/formats/calculator-v1.schema.json", import.meta.url), "utf8"));
   const kinds = schema.$defs.layoutItem.oneOf.map(branch => branch.properties.kind.const);
-  assert.deepEqual(new Set(kinds), new Set(layout.map(item => item.kind)));
+  assert.deepEqual(new Set(kinds), new Set([...layout.map(item => item.kind), "pdf"]));
 });
 
 test("structured rich text and a document without calculation results round-trip", () => {

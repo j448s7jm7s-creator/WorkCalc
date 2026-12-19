@@ -1,6 +1,6 @@
 import { attachPresentation, presentationKey, presentationPrefix, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
-import { calculatorImageStore } from "./calculator-images.js";
+import { calculatorImageStore, readStoredCalculatorAsset, storedCalculatorAsset } from "./calculator-images.js";
 import { LibraryError, markLibraryChanged } from "./storage.js";
 import type { DocumentLink, Entry, SavedCalculator } from "./storage.js";
 import type { Note } from "./note-format.js";
@@ -54,7 +54,7 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
         assignments: Object.fromEntries(entries.result.flatMap((entry: Entry) =>
           entry.kind !== "folder" && tags.result.assignments[entry.id]?.length ? [[entry.id, tags.result.assignments[entry.id]]] : [])),
       } } : {}),
-      calculatorImages: new Map(imageKeys.result.map((key, index) => [String(key), imageValues.result[index]])),
+      calculatorImages: new Map(imageKeys.result.map((key, index) => [String(key), readStoredCalculatorAsset(imageValues.result[index])!])),
       notes: new Map(noteKeys.result.map((key, index) => [String(key), noteValues.result[index]])),
       links: links.result,
       revision: revision.result ?? null,
@@ -86,9 +86,12 @@ export function recordGeneratedBackup(database: IDBDatabase, date: string, revis
   });
 }
 
-export function replaceLibrary(
+export async function replaceLibrary(
   database: IDBDatabase, snapshot: LibrarySnapshot, expectedRevision: string | null, signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
+  const assets = await Promise.all([...(snapshot.calculatorImages ?? [])].map(async ([key, file]) =>
+    [key, await storedCalculatorAsset(file)] as const));
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const tx = database.transaction([...dataStores, "thumbnails", "backupState"], "readwrite");
@@ -132,7 +135,7 @@ export function replaceLibrary(
           }
           if (snapshot.tags) settings.put(snapshot.tags, tagsKey);
         };
-        for (const [key, file] of snapshot.calculatorImages ?? []) tx.objectStore(calculatorImageStore).add(file, key);
+        for (const [key, file] of assets) tx.objectStore(calculatorImageStore).add(file, key);
         for (const [id, note] of snapshot.notes) tx.objectStore("notes").add(note, id);
         for (const link of snapshot.links) tx.objectStore("documentLinks").add(link);
         markLibraryChanged(tx);

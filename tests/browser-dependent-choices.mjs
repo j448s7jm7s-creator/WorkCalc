@@ -18,10 +18,11 @@ test("TANDEM dependent options update, reject unavailable combinations, persist 
     const content = JSON.parse(await readFile(fixture, "utf8"));
     const model = content.calculators[0];
     const open = () => page.locator("#entries").getByRole("button", { name: model.name, exact: true }).click();
-    const nl = arranged.getByRole("combobox", { name: /Номинална дължина NL/ });
-    const extension = arranged.getByRole("combobox", { name: "Вид изтегляне" });
-    const mechanism = arranged.getByRole("combobox", { name: "Механизъм" });
-    const series = arranged.getByRole("combobox", { name: /Серия по дебелина/ });
+    const nl = arranged.locator('select[aria-label^="Номинална дължина NL"]');
+    const choose = (group, value) => group.locator(`[role="radio"][value="${value}"]`).click();
+    const extension = arranged.getByRole("radiogroup", { name: "Вид изтегляне" });
+    const mechanism = arranged.getByRole("radiogroup", { name: "Механизъм" });
+    const series = arranged.getByRole("radiogroup", { name: /Серия по дебелина/ });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     for (const kind of ["paste", "file"]) {
       await page.locator("#library-add summary").click();
@@ -35,25 +36,25 @@ test("TANDEM dependent options update, reject unavailable combinations, persist 
         await page.locator("#import-calculator-json").click();
         await (await chosen).setFiles(fixture.pathname);
       }
-      await nl.waitFor();
+      await arranged.getByRole("radiogroup", { name: /Номинална дължина NL/ }).waitFor();
       assert.equal(await nl.inputValue(), "500");
       await dialog.getByRole("button", { name: "Потвърди запис" }).click();
       await dialog.waitFor({ state: "hidden" });
     }
     await open();
-    await series.selectOption("2");
+    await choose(series, "2");
     assert.equal(await nl.inputValue(), "500");
-    await extension.selectOption("2");
+    await choose(extension, "2");
     assert.equal(await nl.inputValue(), "300");
     assert.deepEqual(await nl.locator("option").evaluateAll(options => options.map(option => option.value)), ["300","350","450"]);
-    await mechanism.selectOption("2");
-    assert.equal(await mechanism.inputValue(),"1");
+    await choose(mechanism, "2");
+    assert.equal(await mechanism.getByRole("radio", { checked: true }).getAttribute("value"),"1");
     await arranged.getByText(/няма допустими стойности за тази комбинация/).waitFor();
-    await nl.selectOption("450");
+    await choose(arranged.getByRole("radiogroup", { name: /Номинална дължина NL/ }), "450");
     await arranged.getByText("Дължина на дъното: 407 мм", { exact: true }).waitFor();
     await dialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
     await page.reload();
-    await open();
+    await series.waitFor();
     assert.equal(await nl.inputValue(),"450");
     await dialog.getByLabel("Още действия", { exact: true }).click();
     await dialog.getByRole("button", { name:"Редактирай структурата",exact:true }).click();
@@ -67,7 +68,7 @@ test("TANDEM dependent options update, reject unavailable combinations, persist 
     await row.getByLabel("Разреши 350",{exact:true}).check();
     await dialog.getByRole("button",{name:"Приложи правилата",exact:true}).click();
     await dialog.getByRole("button",{name:"Запази калкулатора",exact:true}).click();
-    await mechanism.selectOption("2");
+    await choose(mechanism, "2");
     assert.equal(await nl.inputValue(),"350");
     await arranged.getByText("Дължина на дъното: 307 мм",{exact:true}).waitFor();
   } finally { await browser.close(); }

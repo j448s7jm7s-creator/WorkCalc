@@ -242,7 +242,55 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 
 .formula-editor { display: grid; min-width: 0; gap: .75rem; }
 
-#calculators-dialog { overflow-wrap: anywhere; scroll-padding-block-start: 4.25rem; }
+body.calculator-screen-open > .topbar,
+body.calculator-screen-open > main { display: none; }
+#calculators-dialog {
+  width: min(100%, 48rem);
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+#calculators-dialog .calculator-header {
+  margin: 0 -1rem .75rem;
+  padding-top: max(.5rem, env(safe-area-inset-top));
+}
+.calculator-choice-row {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  gap: .5rem;
+}
+.calculator-choice-control, .calculator-segments { min-width: 0; }
+.calculator-choice-control:has(.calculator-segments:not([hidden])) { grid-column: 1 / -1; }
+.calculator-segments {
+  display: flex;
+  padding: .18rem;
+  gap: .18rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: var(--canvas);
+}
+.calculator-segments button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: .35rem;
+  border: 1px solid transparent;
+  border-radius: .45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.calculator-segments button[aria-checked="true"] { border-color: var(--line); background: var(--surface); font-weight: 650; }
+.calculator-segments button:disabled { opacity: .64; cursor: default; }
+.calculator-segments button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.calculator-pdf-attachment { justify-self: start; white-space: normal; }
 .calculator-header {
   position: sticky;
   top: 0;
@@ -356,7 +404,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 #backup-progress { width: 100%; }
 #backup-download { display: inline-flex; align-items: center; text-decoration: none; }
 
-#calculators-dialog.is-building { width: min(100% - 1.25rem, 42rem); }
 #calculators-dialog.is-building #calculator-actions {
   position: sticky;
   bottom: 0;
@@ -367,25 +414,6 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
   border-top: 1px solid var(--line);
 }
 .is-building #calculator-actions .primary { margin-left: auto; }
-@media (max-width: 42rem) {
-  #calculators-dialog.is-building {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    max-width: none;
-    height: 100dvh;
-    max-height: none;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    padding: 0 max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
-  }
-  #calculators-dialog.is-building .calculator-header {
-    margin-top: 0;
-    margin-inline: calc(-1 * max(1rem, env(safe-area-inset-left))) calc(-1 * max(1rem, env(safe-area-inset-right)));
-    padding: max(.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) .5rem max(1rem, env(safe-area-inset-left));
-  }
-}
 .formula-sheets, .formula-sheet, .formula-tokens { display: grid; min-width: 0; gap: .35rem; }
 .formula-sheets { gap: .75rem; }
 .formula-sheets > .button { justify-self: start; }

@@ -15,12 +15,29 @@ const larger = document.querySelector<HTMLButtonElement>("#pdf-larger")!;
 const share = document.querySelector<HTMLButtonElement>("#pdf-share")!;
 const exportButton = document.querySelector<HTMLButtonElement>("#pdf-export")!;
 
-document.querySelector<HTMLButtonElement>("#pdf-close")!.onclick = () => dialog.close();
+const close = document.querySelector<HTMLButtonElement>("#pdf-close")!;
+close.onclick = () => dialog.close();
 
-export async function showPDF(
+type LibraryPDF = {
+  database: IDBDatabase;
+  entry: Entry;
+  openCalculator: (id: string) => Promise<void>;
+  createCalculator: () => void;
+};
+
+export function showPDF(
   database: IDBDatabase, entry: Entry,
-  openCalculator: (id: string) => Promise<void>, createCalculator: () => void,
+  openCalculator: LibraryPDF["openCalculator"], createCalculator: LibraryPDF["createCalculator"],
 ): Promise<void> {
+  return viewPDF(entry.name, () => readPDF(database, entry.id), { database, entry, openCalculator, createCalculator });
+}
+
+export function showEmbeddedPDF(name: string, blob: Blob): Promise<void> {
+  return viewPDF(name, async () => blob);
+}
+
+async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, library?: LibraryPDF): Promise<void> {
+  const entry = library?.entry;
   if (dialog.open) return;
   const controller = new AbortController();
   const { signal } = controller;
@@ -28,14 +45,14 @@ export async function showPDF(
   let task: ReturnType<typeof loadPDF> | undefined;
   let viewer: InstanceType<typeof PDFViewer> | undefined;
   let initialized = false;
-  let lastPage = entry.lastPage ?? 1;
+  let lastPage = entry?.lastPage ?? 1;
   let position: PDFPosition | undefined;
   let positionTimer: number | undefined;
   function persistPosition(): void {
     window.clearTimeout(positionTimer);
     positionTimer = undefined;
-    if (!position) return;
-    void savePDFPosition(database, entry.id, lastPage, position).catch(() => {
+    if (!position || !library) return;
+    void savePDFPosition(library.database, library.entry.id, lastPage, position).catch(() => {
       if (!signal.aborted) status.textContent = "Позицията не беше запазена.";
     });
   }
@@ -48,7 +65,8 @@ export async function showPDF(
     smaller.onclick = larger.onclick = share.onclick = exportButton.onclick = null;
   }, { once: true });
 
-  title.textContent = entry.name;
+  title.textContent = name;
+  close.setAttribute("aria-label", library ? "Назад към библиотеката" : "Назад към калкулатора");
   page.textContent = "";
   status.textContent = "Зареждане на PDF…";
   exportButton.disabled = smaller.disabled = larger.disabled = true;
@@ -58,20 +76,22 @@ export async function showPDF(
     dialog.addEventListener("close", () => { Promise.resolve().then(next).then(resolve, reject); }, { once: true });
     dialog.close();
   });
-  attachDocumentLinks(database, {
-    source: entry,
-    quick: document.querySelector<HTMLButtonElement>("#pdf-calculator")!,
-    manage: document.querySelector<HTMLButtonElement>("#pdf-links")!,
+  const quick = document.querySelector<HTMLButtonElement>("#pdf-calculator")!;
+  const manage = document.querySelector<HTMLButtonElement>("#pdf-links")!;
+  quick.hidden = true;
+  manage.hidden = !library;
+  if (library) attachDocumentLinks(library.database, {
+    source: library.entry, quick, manage,
     active: () => dialog.open && !signal.aborted,
-    navigate: id => navigate(() => openCalculator(id)),
-    create: () => navigate(createCalculator),
+    navigate: id => navigate(() => library.openCalculator(id)),
+    create: () => navigate(library.createCalculator),
   });
   try {
-    const blob = await readPDF(database, entry.id);
+    const blob = await getBlob();
     if (signal.aborted || !dialog.open) return;
     if (!blob) throw new Error("Missing PDF");
 
-    const original = new File([blob], entry.name, { type: "application/pdf" });
+    const original = new File([blob], name, { type: "application/pdf" });
     exportButton.disabled = false;
     exportButton.onclick = () => {
       const url = URL.createObjectURL(original);
@@ -97,7 +117,7 @@ export async function showPDF(
 
     task = loadPDF(blob);
     const pdf = await task.promise;
-    const saved = entry.pdfPosition;
+    const saved = entry?.pdfPosition;
     const anchor = saved && saved.pageNumber >= 1 && saved.pageNumber <= pdf.numPages
       ? await pdf.getPage(saved.pageNumber).catch(() => undefined) : undefined;
     if (signal.aborted || !dialog.open) return;
@@ -136,8 +156,10 @@ export async function showPDF(
     eventBus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
       if (!initialized || pageNumber === lastPage) return;
       page.textContent = `${pageNumber} / ${pdf.numPages}`;
-      lastPage = entry.lastPage = pageNumber;
-      void saveLastPage(database, entry.id, pageNumber).catch(() => {
+      lastPage = pageNumber;
+      if (!library) return;
+      library.entry.lastPage = pageNumber;
+      void saveLastPage(library.database, library.entry.id, pageNumber).catch(() => {
         if (!signal.aborted) status.textContent = "Последната страница не беше запазена.";
       });
     }, { signal });

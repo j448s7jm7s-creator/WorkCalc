@@ -258,8 +258,8 @@ test(`въвеждане и надеждност на калкулатора в 
     await page.getByRole("button", { name: "Постави JSON" }).click();
     await dialog.getByRole("textbox", { name: "JSON" }).fill(source);
     await dialog.getByRole("button", { name: "Преглед и тест" }).click();
-    const choices = dialog.getByRole("combobox", { name: "Брой" });
-    assert.deepEqual(await choices.locator("option").allTextContents(), ["Един детайл", "Два детайла"]);
+    const choices = dialog.getByRole("radiogroup", { name: "Брой" }).getByRole("radio");
+    assert.deepEqual(await choices.allTextContents(), ["Един детайл", "Два детайла"]);
     await dialog.getByRole("heading", { name: "Размери на детайлите" }).waitFor();
     await dialog.getByRole("heading", { name: "Данни за разкрой" }).waitFor();
     await dialog.getByText("Размерите са в милиметри.").waitFor();
@@ -272,7 +272,7 @@ test(`въвеждане и надеждност на калкулатора в 
     await dialog.locator("hr.calculator-layout-divider").waitFor();
     if (binaryFixture) await dialog.getByRole("img", { name: drawing.alt }).waitFor();
     await dialog.getByRole("heading", { name: "Резултати за разкрой" }).waitFor();
-    await choices.selectOption("1");
+    await choices.filter({ hasText: "Един детайл" }).click();
     assert.equal(await dialog.locator(".calculator-layout-formula output").textContent(), "1714");
     await dialog.getByText("Един брой: 1714", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "Потвърди запис" }).click();
@@ -346,7 +346,7 @@ test(`въвеждане и надеждност на калкулатора в 
       assert.equal(await image.evaluate(image => image.decode().then(() => image.naturalWidth)), 1);
     }
     await dialog.getByRole("heading", { name: "Редактирани резултати" }).waitFor();
-    await dialog.getByRole("combobox", { name: "Брой" }).selectOption("1");
+    await dialog.getByRole("radio", { name: "Един детайл" }).click();
     assert.equal(await dialog.locator(".calculator-layout-formula output").textContent(), "1714");
     await dialog.getByText("Един брой: 1714", { exact: true }).waitFor();
     assert.deepEqual(errors, []);

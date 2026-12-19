@@ -3,7 +3,7 @@ import { linkedFields, linkedGroup } from "./linked-inputs.js";
 import { assignImportedTags, attachPresentation, emptyTags, presentationKey, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
 import { libraryDatabaseName } from "./runtime-config.js";
-import { calculatorImageKey, calculatorImageStore, detachCalculatorImages, imageReferences, rasterBlob } from "./calculator-images.js";
+import { calculatorImageKey, calculatorImageStore, detachCalculatorAssets, assetReferences, calculatorAssetBlob, maxCalculatorPDFTotal, readStoredCalculatorAsset, storedCalculatorAsset } from "./calculator-images.js";
 import { emptyNote, noteText, validateNote } from "./note-format.js";
 import type { Note } from "./note-format.js";
 import { CalculatorError, validateCalculator, withCalculatorValues } from "./calculator.js";
@@ -253,7 +253,7 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
         const calculators = tx.objectStore("calculators");
         const previous = calculators.get(entry.id);
         previous.onsuccess = () => {
-          if (previous.result) for (const assetId of imageReferences(previous.result.definition)) {
+          if (previous.result) for (const assetId of assetReferences(previous.result.definition).keys()) {
             tx.objectStore(calculatorImageStore).delete(calculatorImageKey(entry.id, assetId));
           }
         };
@@ -442,7 +442,7 @@ function migrateCalculatorImages(tx: IDBTransaction): void {
   const request = calculators.getAll();
   request.onsuccess = () => {
     for (const record of request.result as SavedCalculator[]) {
-      const definition = detachCalculatorImages(record.definition, (assetId, blob) => {
+      const definition = detachCalculatorAssets(record.definition, (assetId, blob) => {
         images.add(blob, calculatorImageKey(record.id, assetId));
       });
       if (definition !== record.definition) calculators.put({ ...record, definition });
@@ -478,27 +478,34 @@ export async function saveCalculators(
   }
   definitions.forEach(validateCalculator);
   const images = new Map<string, Blob>();
-  for (const definition of definitions) for (const assetId of imageReferences(definition)) {
+  for (const definition of definitions) for (const [assetId, kind] of assetReferences(definition)) {
     const blob = suppliedImages.get(assetId);
-    const image = blob && await rasterBlob(blob);
-    if (!image) throw new CalculatorError("Изображение на калкулатора липсва или е невалидно.");
-    images.set(assetId, image);
+    const asset = blob && await calculatorAssetBlob(kind, blob);
+    if (!asset) throw new CalculatorError("Файл на калкулатора липсва или е невалиден.");
+    images.set(assetId, asset);
   }
-  definitions = definitions.map(definition => detachCalculatorImages(definition, (id, blob) => images.set(id, blob)));
+  definitions = definitions.map(definition => detachCalculatorAssets(definition, (id, blob) => images.set(id, blob)));
+  for (const definition of definitions) {
+    let pdfBytes = 0;
+    for (const [id, kind] of assetReferences(definition)) if (kind === "pdf") pdfBytes += images.get(id)!.size;
+    if (pdfBytes > maxCalculatorPDFTotal) throw new CalculatorError("Вградените PDF файлове надхвърлят общо 128 MiB.");
+  }
+  const assetData = new Map(await Promise.all([...images].map(async ([id, blob]) =>
+    [id, await storedCalculatorAsset(blob)] as const)));
   return transaction(database, "readwrite", (entries, metadata, _pdfs, _thumbnails, tx) => {
     const calculators = tx.objectStore("calculators");
     const imageStore = tx.objectStore(calculatorImageStore);
     function saveImages(id: string, definition: Calculator): void {
-      const next = imageReferences(definition);
+      const next = assetReferences(definition);
       if (editedId !== undefined) {
         const previous = calculators.get(id);
         previous.onsuccess = () => {
-          if (previous.result) for (const assetId of imageReferences(previous.result.definition)) {
+          if (previous.result) for (const assetId of assetReferences(previous.result.definition).keys()) {
             if (!next.has(assetId)) imageStore.delete(calculatorImageKey(id, assetId));
           }
         };
       }
-      for (const assetId of next) imageStore.put(images.get(assetId)!, calculatorImageKey(id, assetId));
+      for (const assetId of next.keys()) imageStore.put(assetData.get(assetId)!, calculatorImageKey(id, assetId));
     }
     const importedTags = new Map<string, NonNullable<Calculator["tags"]>>();
     function saveDefinition(id: string, definition: Calculator): void {
@@ -557,26 +564,30 @@ export function readCalculator(database: IDBDatabase, id: string): Promise<Saved
   });
 }
 
-export function readCalculatorImages(database: IDBDatabase, record: SavedCalculator): Promise<Map<string, Blob>> {
+export function readCalculatorAssets(database: IDBDatabase, record: SavedCalculator): Promise<Map<string, Blob>> {
   return new Promise((resolve, reject) => {
     const tx = database.transaction(calculatorImageStore);
     const store = tx.objectStore(calculatorImageStore);
     const images = new Map<string, Blob>();
-    for (const id of imageReferences(record.definition)) {
+    for (const id of assetReferences(record.definition).keys()) {
       const request = store.get(calculatorImageKey(record.id, id));
       request.onsuccess = () => {
-        if (!(request.result instanceof Blob)) {
-          reject(new CalculatorError("Липсва изображение на калкулатора."));
+        const asset = readStoredCalculatorAsset(request.result);
+        if (!asset) {
+          reject(new CalculatorError("Липсва файл на калкулатора."));
           tx.abort();
           return;
         }
-        images.set(id, request.result);
+        images.set(id, asset);
       };
     }
     tx.onabort = () => reject(tx.error);
     tx.oncomplete = () => resolve(images);
   });
 }
+
+// Keep the existing entry point for callers that read an image-only calculator.
+export const readCalculatorImages = readCalculatorAssets;
 
 export function updateCalculatorValues(
   database: IDBDatabase, id: string, values: ReadonlyMap<string, number>,

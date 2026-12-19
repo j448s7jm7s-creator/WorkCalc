@@ -1,6 +1,6 @@
 import { splitPresentation, tagKey, validTag } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
-import { calculatorImageKey, detachCalculatorImages, imageIdPattern, imageReferences, rasterBlob } from "./calculator-images.js";
+import { calculatorImageKey, detachCalculatorAssets, imageIdPattern, assetReferences, calculatorAssetBlob, maxCalculatorPDFBytes, maxCalculatorPDFTotal } from "./calculator-images.js";
 import { validateCalculator } from "./calculator.js";
 import { validateNote, noteText } from "./note-format.js";
 import type { Note } from "./note-format.js";
@@ -19,11 +19,12 @@ const checksum = /^[a-f0-9]{64}$/u;
 type PdfIndex = { id: string; size: number; sha256: string };
 type Manifest = {
   format: typeof format;
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   createdAt: string;
   entries: Entry[];
   pdfs: PdfIndex[];
   images?: PdfIndex[];
+  attachments?: PdfIndex[];
   calculators: SavedCalculator[];
   notes: { id: string; content: Note }[];
   links: DocumentLink[];
@@ -55,16 +56,17 @@ function finite(value: unknown): value is number { return typeof value === "numb
 function pageNumber(value: unknown): boolean { return finite(value) && Number.isSafeInteger(value) && value >= 1; }
 function pathFor(id: string): string { return `pdf/${id}.pdf`; }
 
-function imagePath(key: string): string {
+function assetPath(key: string, kind: "image" | "pdf"): string {
   const [calculator, asset, extra] = key.split(":");
   if (!uuid.test(calculator) || !imageIdPattern.test(asset ?? "") || extra !== undefined) invalid("Невалиден идентификатор на изображение.");
-  return `image/${calculator}/${asset}.bin`;
+  return kind === "image" ? `image/${calculator}/${asset}.bin` : `attachment/${calculator}/${asset}.pdf`;
 }
 
 function validateManifest(value: unknown): Manifest {
-  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images", "tags"]);
-  if (record.format !== format || ![1, 2, 3].includes(record.version as number) ||
-    (record.version !== 3 && (Object.hasOwn(record, "images") !== (record.version === 2) || Object.hasOwn(record, "tags")))) invalid("Версията или форматът на резервното копие не се поддържа.");
+  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images", "tags", "attachments"]);
+  if (record.format !== format || ![1, 2, 3, 4].includes(record.version as number) ||
+    (Number(record.version) < 3 && (Object.hasOwn(record, "images") !== (record.version === 2) || Object.hasOwn(record, "tags"))) ||
+    (record.version !== 4 && Object.hasOwn(record, "attachments"))) invalid("Версията или форматът на резервното копие не се поддържа.");
   if (typeof record.createdAt !== "string" || !Number.isFinite(Date.parse(record.createdAt)) ||
     new Date(record.createdAt).toISOString() !== record.createdAt) invalid("Невалидна дата на резервното копие.");
 
@@ -122,24 +124,42 @@ function validateManifest(value: unknown): Manifest {
       typeof row.sha256 !== "string" || !checksum.test(row.sha256)) invalid("Невалидни данни за PDF файл.");
   }
   const expectedImages = new Set<string>();
+  const expectedAttachments = new Set<string>();
   for (const raw of list(record.calculators)) {
     const row = fields(raw, ["id", "definition"]);
     const entry = content(row.id, "calculator");
     const definition = validateCalculator(row.definition);
-    if (definition.tags !== undefined || (record.version !== 3 && (definition.linkedInputs?.length || definition.parameters.some(field => field.activeWhen || field.choiceRules) || definition.results.some(row => row.combined) || splitPresentation(definition).presentation))) {
+    if (definition.tags !== undefined || (Number(record.version) < 3 && (definition.linkedInputs?.length || definition.parameters.some(field => field.activeWhen || field.choiceRules) || definition.results.some(row => row.combined) || splitPresentation(definition).presentation))) {
       invalid("Метаданните на калкулатора не съответстват на версията на архива.");
     }
     if (definition.name !== entry.name) invalid("Несъответстващо име на калкулатор.");
-    for (const asset of imageReferences(definition)) expectedImages.add(calculatorImageKey(entry.id, asset));
+    if (record.version !== 4 && definition.layout?.some(item => item.kind === "pdf" || item.when)) invalid("Подредбата изисква резервно копие версия 4.");
+    if (definition.layout?.some(item => item.kind === "pdf" && item.data)) invalid("PDF файловете в ZIP се записват отделно.");
+    for (const [asset, kind] of assetReferences(definition)) {
+      (kind === "image" ? expectedImages : expectedAttachments).add(calculatorImageKey(entry.id, asset));
+    }
   }
   for (const raw of Object.hasOwn(record, "images") ? list(record.images) : []) {
     const row = fields(raw, ["id", "size", "sha256"]);
     if (typeof row.id !== "string" || !expectedImages.delete(row.id) ||
       !finite(row.size) || !Number.isSafeInteger(row.size) || row.size < 12 ||
       typeof row.sha256 !== "string" || !checksum.test(row.sha256)) invalid("Невалидни данни за изображение.");
-    imagePath(row.id);
+    assetPath(row.id, "image");
   }
   if (expectedImages.size) invalid("Липсва изображение в резервното копие.");
+  const attachmentSizes = new Map<string, number>();
+  for (const raw of Object.hasOwn(record, "attachments") ? list(record.attachments) : []) {
+    const row = fields(raw, ["id", "size", "sha256"]);
+    if (typeof row.id !== "string" || !expectedAttachments.delete(row.id) ||
+      !finite(row.size) || !Number.isSafeInteger(row.size) || row.size < 5 || row.size > maxCalculatorPDFBytes ||
+      typeof row.sha256 !== "string" || !checksum.test(row.sha256)) invalid("Невалидни данни за вграден PDF.");
+    assetPath(row.id, "pdf");
+    const calculator = row.id.split(":")[0];
+    const total = (attachmentSizes.get(calculator) ?? 0) + row.size;
+    if (total > maxCalculatorPDFTotal) invalid("Вградените PDF файлове надхвърлят общо 128 MiB.");
+    attachmentSizes.set(calculator, total);
+  }
+  if (expectedAttachments.size) invalid("Липсва вграден PDF в резервното копие.");
   for (const raw of list(record.notes)) {
     const row = fields(raw, ["id", "content"]);
     content(row.id, "note");
@@ -196,16 +216,21 @@ export async function exportBackup(
     progress(++done, fileCount);
   }
   const images: PdfIndex[] = [];
+  const attachments: PdfIndex[] = [];
+  const pdfAssets = new Set(snapshot.calculators.flatMap(({ id, definition }) =>
+    [...assetReferences(definition)].filter(([, kind]) => kind === "pdf").map(([asset]) => calculatorImageKey(id, asset))));
   for (const [key, file] of imageFiles) {
-    const part = await archivePart(imagePath(key), file, signal);
+    const kind = pdfAssets.has(key) ? "pdf" : "image";
+    const part = await archivePart(assetPath(key, kind), file, signal);
     parts.push(part);
-    images.push({ id: key, size: file.size, sha256: part.sha256 });
+    (kind === "pdf" ? attachments : images).push({ id: key, size: file.size, sha256: part.sha256 });
     progress(++done, fileCount);
   }
   const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
   const manifest: Manifest = {
-    format, version: snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    format, version: attachments.length || snapshot.calculators.some(row => row.definition.layout?.some(item => item.when)) ? 4 : snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
     ...(images.length ? { images } : {}),
+    ...(attachments.length ? { attachments } : {}),
     ...(snapshot.tags ? { tags: snapshot.tags } : {}),
     notes: Array.from(snapshot.notes, ([id, content]) => ({ id, content })), links: snapshot.links,
   };
@@ -221,8 +246,8 @@ export async function inspectBackup(blob: Blob, signal?: AbortSignal): Promise<{
   manifest: Manifest; files: Map<string, ZipFile>; summary: BackupSummary;
 }> {
   const plan = await inspectZip(blob, () => true, backupZipLimits);
-  if (plan.skipped || plan.folders.some(path => !(path.length === 1 && ["pdf", "image"].includes(path[0])) &&
-    !(path.length === 2 && path[0] === "image" && uuid.test(path[1])))) invalid("Архивът съдържа неочаквани записи.");
+  if (plan.skipped || plan.folders.some(path => !(path.length === 1 && ["pdf", "image", "attachment"].includes(path[0])) &&
+    !(path.length === 2 && ["image", "attachment"].includes(path[0]) && uuid.test(path[1])))) invalid("Архивът съдържа неочаквани записи.");
   const files = new Map(plan.files.map(file => [file.path.join("/"), file]));
   if (files.size !== plan.files.length) invalid("Архивът съдържа дублирани файлове.");
   const index = files.get(manifestPath);
@@ -238,9 +263,11 @@ export async function inspectBackup(blob: Blob, signal?: AbortSignal): Promise<{
   catch { invalid("Метаданните не са валиден UTF-8 JSON."); }
   const manifest = validateManifest(json);
   const images = manifest.images ?? [];
-  if (files.size !== manifest.pdfs.length + images.length + 2 ||
+  const attachments = manifest.attachments ?? [];
+  if (files.size !== manifest.pdfs.length + images.length + attachments.length + 2 ||
     manifest.pdfs.some(pdf => files.get(pathFor(pdf.id))?.size !== pdf.size) ||
-    images.some(image => files.get(imagePath(image.id))?.size !== image.size)) {
+    images.some(image => files.get(assetPath(image.id, "image"))?.size !== image.size) ||
+    attachments.some(pdf => files.get(assetPath(pdf.id, "pdf"))?.size !== pdf.size)) {
     invalid("Архивът съдържа липсващи или неочаквани PDF файлове или изображения.");
   }
   return { manifest, files, summary: {
@@ -256,7 +283,7 @@ export async function unpackBackup(
   const { manifest, files } = inspected;
   const pdfs = new Map<string, Blob>();
   let done = 0;
-  const fileCount = manifest.pdfs.length + (manifest.images?.length ?? 0);
+  const fileCount = manifest.pdfs.length + (manifest.images?.length ?? 0) + (manifest.attachments?.length ?? 0);
   for (const row of manifest.pdfs) {
     const file = await extractZipFile(archive, files.get(pathFor(row.id))!, signal);
     if (await file.slice(0, 5).text() !== "%PDF-" || (await digestBlob(file, signal)).sha256 !== row.sha256) {
@@ -266,18 +293,20 @@ export async function unpackBackup(
     progress(++done, fileCount);
   }
   const calculatorImages = new Map<string, Blob>();
-  for (const row of manifest.images ?? []) {
-    const file = await extractZipFile(archive, files.get(imagePath(row.id))!, signal);
-    const image = await rasterBlob(file);
-    if (!image || (await digestBlob(image, signal)).sha256 !== row.sha256) {
-      invalid("Изображение в архива не премина проверката SHA-256.");
+  for (const [kind, index] of [["image", manifest.images], ["pdf", manifest.attachments]] as const) {
+    for (const row of index ?? []) {
+      const file = await extractZipFile(archive, files.get(assetPath(row.id, kind))!, signal);
+      const asset = await calculatorAssetBlob(kind, file);
+      if (!asset || (await digestBlob(asset, signal)).sha256 !== row.sha256) {
+        invalid(kind === "pdf" ? "Вграден PDF не премина проверката SHA-256." : "Изображение в архива не премина проверката SHA-256.");
+      }
+      calculatorImages.set(row.id, asset);
+      progress(++done, fileCount);
     }
-    calculatorImages.set(row.id, image);
-    progress(++done, fileCount);
   }
   const calculators = manifest.calculators.map(record => ({
     ...record,
-    definition: detachCalculatorImages(record.definition, (assetId, image) => {
+    definition: detachCalculatorAssets(record.definition, (assetId, image) => {
       calculatorImages.set(calculatorImageKey(record.id, assetId), image);
     }),
   }));

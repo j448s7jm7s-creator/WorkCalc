@@ -28,47 +28,86 @@ export function isImageData(data: string): boolean {
     /^[A-Za-z0-9+/]+={0,2}$/u.test(payload) && rasterType(atob(payload.slice(0, 16))) === match[1];
 }
 
-function decodeImage(data: string): Blob {
-  const prefix = dataPrefix.exec(data)!;
+const pdfPrefix = "data:application/pdf;base64,";
+export const maxCalculatorPDFBytes = 48 * 1024 * 1024;
+export const maxCalculatorPDFTotal = 128 * 1024 * 1024;
+
+export function pdfDataSize(data: string): number {
+  if (!data.startsWith(pdfPrefix)) return 0;
+  const length = data.length - pdfPrefix.length;
+  if (length < 8 || length % 4) return 0;
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  const size = length / 4 * 3 - padding;
+  if (size > maxCalculatorPDFBytes) return 0;
+  const payload = data.slice(pdfPrefix.length);
+  if (/[^A-Za-z0-9+/]/u.test(payload.slice(0, length - padding))) return 0;
+  return atob(payload.slice(0, 8)).startsWith("%PDF-") ? size : 0;
+}
+
+export type CalculatorAssetKind = "image" | "pdf";
+
+export async function calculatorAssetBlob(kind: CalculatorAssetKind, blob: Blob): Promise<Blob | undefined> {
+  if (kind === "image") return rasterBlob(blob);
+  if (blob.size > maxCalculatorPDFBytes || await blob.slice(0, 5).text() !== "%PDF-") return undefined;
+  return blob.slice(0, blob.size, "application/pdf");
+}
+
+// Keep PDF attachments as byte buffers in IndexedDB. Older image records are Blobs.
+export function storedCalculatorAsset(blob: Blob): Blob | Promise<ArrayBuffer> {
+  return blob.type === "application/pdf" ? blob.arrayBuffer() : blob;
+}
+
+export function readStoredCalculatorAsset(value: unknown): Blob | undefined {
+  if (value instanceof Blob) return value;
+  if (value instanceof ArrayBuffer) return new Blob([value], { type: "application/pdf" });
+}
+
+export function decodeCalculatorAsset(data: string): Blob {
+  const match = dataPrefix.exec(data);
+  const type = match?.[1] ?? "application/pdf";
   const parts: Uint8Array<ArrayBuffer>[] = [];
-  for (let offset = prefix[0].length; offset < data.length; offset += 64 * 1024) {
+  for (let offset = match?.[0].length ?? pdfPrefix.length; offset < data.length; offset += 64 * 1024) {
     parts.push(Uint8Array.from(atob(data.slice(offset, offset + 64 * 1024)), byte => byte.charCodeAt(0)));
   }
-  return new Blob(parts, { type: prefix[1] });
+  return new Blob(parts, { type });
 }
 
-export function imageReferences(definition: Calculator): Set<string> {
-  return new Set(definition.layout?.flatMap(item =>
-    item.kind === "image" && item.assetId ? [item.assetId] : []));
+export function assetReferences(definition: Calculator): Map<string, CalculatorAssetKind> {
+  return new Map(definition.layout?.flatMap(item =>
+    (item.kind === "image" || item.kind === "pdf") && item.assetId ? [[item.assetId, item.kind] as const] : []));
 }
 
-export function detachCalculatorImages(definition: Calculator, put: (id: string, image: Blob) => void): Calculator {
-  if (!definition.layout?.some(item => item.kind === "image" && item.data)) return definition;
+export function detachCalculatorAssets(definition: Calculator, put: (id: string, asset: Blob) => void): Calculator {
+  if (!definition.layout?.some(item => (item.kind === "image" || item.kind === "pdf") && item.data)) return definition;
   return { ...definition, layout: definition.layout.map(item => {
-    if (item.kind !== "image" || !item.data) return item;
+    if ((item.kind !== "image" && item.kind !== "pdf") || !item.data) return item;
     const assetId = crypto.randomUUID();
-    put(assetId, decodeImage(item.data));
-    return { kind: "image", assetId, alt: item.alt };
+    put(assetId, decodeCalculatorAsset(item.data));
+    const { data: _data, ...metadata } = item;
+    return { ...metadata, assetId };
   }) };
 }
 
-export async function inlineCalculatorImages(
-  definition: Calculator, images: ReadonlyMap<string, Blob>,
+export async function inlineCalculatorAssets(
+  definition: Calculator, assets: ReadonlyMap<string, Blob>,
 ): Promise<Calculator> {
   if (!definition.layout) return definition;
   const layout: NonNullable<Calculator["layout"]> = [];
   for (const item of definition.layout) {
-    if (item.kind !== "image" || !item.assetId) {
+    if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) {
       layout.push(item);
       continue;
     }
-    const blob = images.get(item.assetId);
-    if (!blob) throw new Error("Липсва изображение на калкулатора.");
-    const data = await blobDataURL(blob);
-    layout.push({ kind: "image", data, alt: item.alt });
+    const blob = assets.get(item.assetId);
+    if (!blob) throw new Error("Липсва файл на калкулатора.");
+    const { assetId: _assetId, ...metadata } = item;
+    layout.push({ ...metadata, data: await blobDataURL(blob) });
   }
   return { ...definition, layout };
 }
+
+// Earlier integrations import this name directly.
+export const inlineCalculatorImages = inlineCalculatorAssets;
 
 async function blobDataURL(blob: Blob): Promise<string> {
   const chunks = [`data:${blob.type};base64,`];
