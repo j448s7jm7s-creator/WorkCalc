@@ -65,10 +65,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.6.1", { exact: true }).click();
+    await page.getByText("Версия 2.6.2", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.6.1", { exact: true }).click();
+    await page.getByText("Версия 2.6.2", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -589,8 +589,9 @@ test("статичен PWA проект, локално хранилище и р
     await calculatorBack.waitFor();
     assert.equal(await calculatorDialog.locator("#calculators-title").textContent(), "Я — Дълъг калкулатор");
     const openedAt = await page.evaluate(() => history.state.position.scroll);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    assert.ok(await page.evaluate(() => window.scrollY > 100));
+    await calculatorDialog.evaluate(screen => { screen.scrollTop = screen.scrollHeight; });
+    assert.ok(await calculatorDialog.evaluate(screen => screen.scrollTop > 100));
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
     await visibleBack(calculatorBack);
     await calculatorBack.click();
     await calculatorDialog.waitFor({ state: "hidden" });

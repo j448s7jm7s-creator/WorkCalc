@@ -91,6 +91,53 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   let transition = 0;
   let afterClose: (() => void) | undefined;
 
+  const viewport = window.visualViewport;
+  let pendingReveal: HTMLInputElement | undefined;
+  let revealTimer: number | undefined;
+  function cancelReveal(): void {
+    window.clearTimeout(revealTimer);
+    pendingReveal = undefined;
+  }
+  function fitKeyboard(): void {
+    if (!viewport || dialog.hidden) return;
+    // At normal scale, the keyboard can shrink the visible viewport without
+    // resizing the layout viewport. Keep that change inside the calculator.
+    const keyboard = Math.abs(viewport.scale - 1) < .01 && window.innerHeight - viewport.height > 80;
+    if (!keyboard) {
+      dialog.style.removeProperty("--calculator-viewport");
+      window.clearTimeout(revealTimer);
+      return;
+    }
+    dialog.style.setProperty("--calculator-viewport", `${Math.floor(viewport.height)}px`);
+    if (!pendingReveal) return;
+    window.clearTimeout(revealTimer);
+    revealTimer = window.setTimeout(() => {
+      const field = pendingReveal;
+      pendingReveal = undefined;
+      if (!field?.isConnected || document.activeElement !== field) return;
+      const bounds = dialog.getBoundingClientRect();
+      const top = Math.max(header.getBoundingClientRect().bottom, viewport.offsetTop) + 8;
+      const bottom = (dialog.classList.contains("is-building")
+        ? Math.min(bounds.bottom, actions.getBoundingClientRect().top) : bounds.bottom) - 8;
+      if (bottom <= top) return;
+      const input = field.getBoundingClientRect();
+      if (input.bottom > bottom) dialog.scrollTop += input.bottom - bottom;
+      else if (input.top < top) dialog.scrollTop -= top - input.top;
+    }, 120);
+  }
+  viewport?.addEventListener("resize", fitKeyboard);
+  dialog.addEventListener("focusin", ({ target }) => {
+    cancelReveal();
+    if (target instanceof HTMLInputElement && target.inputMode === "decimal") {
+      pendingReveal = target;
+      fitKeyboard();
+    }
+  });
+  dialog.addEventListener("focusout", cancelReveal);
+  // A swipe or wheel movement takes precedence over the pending keyboard reveal.
+  dialog.addEventListener("touchmove", cancelReveal, { passive: true });
+  dialog.addEventListener("wheel", cancelReveal, { passive: true });
+
   function historyRoute(): CalculatorHistory | undefined {
     const route = history.state as CalculatorHistory | null;
     return route?.workcalcCalculator === true && route.position ? route : undefined;
@@ -98,6 +145,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function showScreen(): void {
     dialog.hidden = false;
     document.body.classList.add("calculator-screen-open");
+    fitKeyboard();
   }
   function openScreen(id?: string, push = false): void {
     const url = new URL(location.href);
@@ -157,6 +205,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   }
 
   function reset(heading = "Калкулатори"): void {
+    cancelReveal();
     header.querySelector(".back-button")?.remove();
     title.textContent = heading;
     activeWrites = undefined;
@@ -164,7 +213,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     content.replaceChildren();
     actions.replaceChildren();
     status.textContent = "";
-    window.scrollTo(0, 0);
+    dialog.scrollTop = 0;
   }
   function report(error: unknown): void {
     status.textContent = error instanceof CalculatorError ? error.message :
@@ -676,7 +725,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
             arrangement = editCalculatorLayout(withCombined(editor.build()), order, report, images);
           }
           showEditor();
-          content.querySelector<HTMLElement>("h3, input")?.scrollIntoView({ block: "nearest" });
         } catch (error) { report(error); }
       });
       const advanced = document.createElement("details");

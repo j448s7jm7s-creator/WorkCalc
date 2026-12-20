@@ -244,9 +244,14 @@ dialog input { font: inherit; width: 100%; min-height: 44px; border: 1px solid v
 
 body.calculator-screen-open > .topbar,
 body.calculator-screen-open > main { display: none; }
+:root:has(> body.calculator-screen-open) { overflow: hidden; }
 #calculators-dialog {
+  position: fixed;
+  inset: 0 0 auto;
   width: min(100%, 48rem);
-  min-height: 100dvh;
+  height: var(--calculator-viewport, 100dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
   margin-inline: auto;
   padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
@@ -535,6 +540,13 @@ body.calculator-screen-open > main { display: none; }
   align-items: center;
 }
 .calculator-arranged input { text-align: right; }
+@media (pointer: coarse) {
+  .calculator-numeric-field[data-style-size="small"][data-style-size],
+  .calculator-numeric-field > [data-style-size="small"][data-style-size],
+  .formula-operand input[data-style-size="small"][data-style-size] {
+    font-size: max(16px, .875rem);
+  }
+}
 .calculator-arranged .calculator-layout-section { margin: .85rem 0 0; font-size: 1.15rem; overflow-wrap: anywhere; }
 .calculator-arranged .calculator-layout-subtitle { margin: .3rem 0 0; font-size: 1rem; overflow-wrap: anywhere; }
 .calculator-layout-text { white-space: pre-wrap; }
