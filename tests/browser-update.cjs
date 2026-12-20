@@ -1,13 +1,19 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');
-const { chromium } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
+const playwright = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
+const engine = process.env.WORKCALC_BROWSER || 'chromium';
+// The Linux WebKit runner can stall on legacy IndexedDB Blob writes. The
+// Chromium run covers PDF bytes, image bytes, and links in the same migration.
+const withFiles = engine !== 'webkit' || process.env.WORKCALC_WEBKIT_BLOBS === '1';
 const [baseline, release, oldVersion, newVersion] = process.argv.slice(2);
 assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ old-version new-version');
 (async () => {
   let directory = baseline;
+  let offlineAtOrigin = false;
   const mime = {js:'text/javascript',mjs:'text/javascript',html:'text/html',css:'text/css',json:'application/json',png:'image/png',webmanifest:'application/manifest+json',wasm:'application/wasm'};
   const server = http.createServer(async (req,res) => {
+    if (offlineAtOrigin) return res.writeHead(503).end();
     const path = new URL(req.url,'http://localhost').pathname.replace(/^\/WorkCalc\//,'') || 'index.html';
     try {const bytes=await fs.readFile(directory + path); res.writeHead(200,{'Content-Type':mime[path.split('.').at(-1)]||'application/octet-stream','Cache-Control':'no-store'});res.end(bytes);}
     catch {res.writeHead(404).end();}
@@ -15,22 +21,28 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await chromium.launch({executablePath:process.env.SHOPDRAW_CHROMIUM});
-    const context = await browser.newContext();
+    browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath:process.env.SHOPDRAW_CHROMIUM} : {});
+    const context = await browser.newContext({ ...playwright.devices['iPhone 13'] });
     const page = await context.newPage();
     const url = `http://127.0.0.1:${server.address().port}/WorkCalc/`;
     await page.goto(url);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     assert.equal(await page.evaluate(async () => (await (await fetch('./version.json')).json()).version),oldVersion);
     const legacyImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=";
-    const before = await page.evaluate(async image => {
+    const before = await page.evaluate(async ({ image, withFiles }) => {
       const s=await import('./storage.js');
       const db=await s.openLibrary();
       await s.createFolder(db,null,'Upgrade folder');
       const [folder]=await s.listEntries(db);
-      await s.importPDFs(db,folder.id,[new File(['%PDF-1.7\nUpgrade PDF'],'Upgrade.pdf',{type:'application/pdf'})]);
-      const pdf=(await s.listEntries(db)).find(e=>e.kind==='pdf');
-      const [calc]=await s.saveCalculators(db,[{name:'Upgrade calculator',parameters:[{id:'W',label:'Width',default:10}],constants:[],tables:[],formulas:[],results:[{id:'output',ref:'W',label:'Output'}],layout:[{kind:'image',alt:'Схема',data:image}]}],undefined,{pdfId:pdf.id});
+      let pdf;
+      if (withFiles) {
+        await s.importPDFs(db,folder.id,[new File(['%PDF-1.7\nUpgrade PDF'],'Upgrade.pdf',{type:'application/pdf'})]);
+        pdf=(await s.listEntries(db)).find(e=>e.kind==='pdf').id;
+      }
+      const definition = {name:'Upgrade calculator',parameters:[{id:'W',label:'Width',default:10}],constants:[],tables:[],
+        formulas:[],results:[{id:'output',ref:'W',label:'Output'}],
+        ...(withFiles ? {layout:[{kind:'image',alt:'Схема',data:image}]} : {})};
+      const [calc]=await s.saveCalculators(db,[definition],undefined,{parentId:folder.id,...(pdf ? {pdfId:pdf} : {})});
       await s.updateCalculatorValues(db,calc,new Map([['W',17.5]]));
       const note=await s.createNote(db,folder.id);
       await s.saveNote(db,note,{version:1,children:[{tag:'p',children:['Upgrade note']}]});
@@ -42,8 +54,8 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
         await s.editLibraryTags(db,state => { state.assignments[note] = ["upgrade tag"]; });
       }
       db.close();
-      return {pdf:pdf.id,calc,note,folder:folder.id};
-    }, legacyImage);
+      return {calc,note,folder:folder.id,...(pdf ? {pdf} : {})};
+    }, { image: legacyImage, withFiles });
     directory = release;
     const other = await context.newPage();
     await other.goto(url);
@@ -73,7 +85,11 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
         }
       }
     } else {
-      await page.evaluate(async () => { const r=await navigator.serviceWorker.getRegistration(); await r.update(); });
+      if (oldVersion !== '2.6.1') {
+        await page.evaluate(async () => { const registration = await navigator.serviceWorker.getRegistration(); await registration.update(); });
+      }
+      // The 2.6.1 migration must be detected during ordinary use, without a
+      // forced update, a new installation or a different browser data profile.
       await page.getByText('Налична е нова версия.',{exact:false}).waitFor();
       await page.close();
       assert.equal(await other.evaluate(async () => (await (await fetch('./version.json')).json()).version),oldVersion);
@@ -109,20 +125,39 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       const entry=await s.listEntries(db);
       const record=await s.readCalculator(db,ids.calc);
       (await import('./calculator.js')).validateCalculator(record.definition);
-      const image=[...(await s.readCalculatorImages(db,record)).values()][0];
+      let files;
+      if (ids.pdf) {
+        const [image] = (await s.readCalculatorImages(db,record)).values();
+        files = {
+          pdf:await (await s.readPDF(db,ids.pdf)).text(),
+          image:btoa(String.fromCharCode(...new Uint8Array(await image.arrayBuffer()))),
+          links:[...(await s.documentLinks(db,ids.pdf)).linked],
+        };
+      }
       return {
-        version:db.version, ids:entry.map(e=>e.id), pdf:await (await s.readPDF(db,ids.pdf)).text(),
+        name:db.name, version:db.version, ids:entry.map(e=>e.id),
+        parents:entry.map(({ id, parentId }) => [id, parentId]),
         note:(await s.readNote(db,ids.note)).children[0].children[0],
         calc:record.definition.parameters[0].default,
-        image:btoa(String.fromCharCode(...new Uint8Array(await image.arrayBuffer()))),
-        links:[...(await s.documentLinks(db,ids.pdf)).linked],
+        files,
       };
     },before);
     assert.deepEqual(new Set(after.ids),new Set(Object.values(before)));
-    assert.deepEqual({...after,ids:[]},{version:8,ids:[],pdf:'%PDF-1.7\nUpgrade PDF',note:'Upgrade note',calc:17.5,image:legacyImage.split(",")[1],links:[before.calc]});
-    await context.setOffline(true);
-    assert.equal((await next.reload()).fromServiceWorker(),true);
+    if (before.pdf) assert.equal(new Map(after.parents).get(before.pdf), before.folder);
+    assert.equal(new Map(after.parents).get(before.calc), before.folder);
+    assert.equal(new Map(after.parents).get(before.note), before.folder);
+    assert.deepEqual({...after,ids:[],parents:[]},{name:'shopdraw',version:8,ids:[],parents:[],
+      note:'Upgrade note',calc:17.5,files:withFiles ? {
+        pdf:'%PDF-1.7\nUpgrade PDF',image:legacyImage.split(",")[1],links:[before.calc],
+      } : undefined});
+    if (engine === 'webkit') {
+      offlineAtOrigin = true;
+      assert.equal((await next.reload()).status(), 200);
+    } else {
+      await context.setOffline(true);
+      assert.equal((await next.reload()).fromServiceWorker(),true);
+    }
     await next.getByRole('button',{name:'Upgrade folder'}).waitFor();
-    console.log(`Chromium: ${oldVersion} → ${newVersion}, cache activation, IndexedDB data and offline reload verified.`);
+    console.log(`${engine}: ${oldVersion} → ${newVersion}, cache activation, IndexedDB data and offline reload verified.`);
   } finally {await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
