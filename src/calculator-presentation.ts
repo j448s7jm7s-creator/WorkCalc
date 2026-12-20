@@ -1,5 +1,5 @@
 import { resultReferences } from "./calculator.js";
-import { arrangeCalculator } from "./calculator-layout.js";
+import { arrangeCalculator, layoutLeaves } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import type { Calculator } from "./calculator.js";
 import { formulaReferences } from "./formula-builder.js";
@@ -34,7 +34,7 @@ export function automaticCalculatorLayout(calculator: Calculator): LayoutItem[] 
 export function presentedCalculatorLayout(calculator: Calculator): LayoutItem[] {
   if (calculator.layout === undefined) return automaticCalculatorLayout(calculator);
   const items = arrangeCalculator(calculator, calculator.layout, false);
-  const placed = new Set(items.flatMap(item => item.kind === "input" ? [item.ref] : []));
+  const placed = new Set(layoutLeaves(items).flatMap(item => item.kind === "input" ? [item.ref] : []));
   // Older layouts could omit an input and still expect it to remain editable.
   const unplaced = [...calculator.parameters, ...calculator.constants]
     .filter(field => !placed.has(field.id))

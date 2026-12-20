@@ -8,9 +8,11 @@ import type { Calculator, CalculatorResult } from "./calculator.js";
 import { diagramLimits, diagramSources, validDiagram } from "./diagram-format.js";
 import type { Diagram } from "./diagram-format.js";
 
-type LayoutBlock =
+type RowBlock =
   | { kind: "input" | "result" | "formula"; ref: string }
-  | { kind: "section" | "subtitle" | "text" | "resultHeading"; text: string; style?: DocumentStyle }
+  | { kind: "section" | "subtitle" | "text" | "resultHeading"; text: string; style?: DocumentStyle };
+type LayoutBlock =
+  | RowBlock
   | ({ kind: "richText" } & ({ html: string; content?: never } | { content: Note; html?: never }))
   | { kind: "table"; headers?: string[]; rows: (string | number)[][]; caption?: string }
   | ({ kind: "link" } & ({ text: string; label?: never } | { label: string; text?: never }) &
@@ -20,8 +22,20 @@ type LayoutBlock =
   | ({ kind: "image"; alt: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }))
   | ({ kind: "pdf"; name: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }));
 export type LayoutCondition = { ref: string; equals: number };
-export type LayoutItem = LayoutBlock & { when?: LayoutCondition };
+type LayoutLeaf = LayoutBlock & { when?: LayoutCondition };
+export type LayoutCell = {
+  item: RowBlock & { when?: LayoutCondition };
+  width?: number; weight?: number; minWidth?: number;
+  label?: "above" | "side"; control?: "select";
+};
+export type LayoutRow = { kind: "row"; items: LayoutCell[]; gap?: number; when?: LayoutCondition };
+export type LayoutItem = LayoutLeaf | LayoutRow;
+const rowKinds = new Set(["input", "result", "formula", "section", "subtitle", "text", "resultHeading"]);
 const layoutLimit = 512 * 1024;
+
+export function layoutLeaves(items: readonly LayoutItem[]): LayoutLeaf[] {
+  return items.flatMap(item => item.kind === "row" ? item.items.map(cell => cell.item) : [item]);
+}
 
 export function calculatorOutputs(calculator: Calculator): CalculatorResult[] {
   const declared = new Set(calculator.results.flatMap(resultReferences));
@@ -48,17 +62,28 @@ export function arrangeCalculator(calculator: Calculator, previous = calculator.
     if (!result.hidden && !resultForFormula.has(result.ref)) resultForFormula.set(result.ref, result.id);
   }
   const formulas = new Set(calculator.formulas.map(({ id }) => id));
-  const items = previous.flatMap(item => {
-    if (item.kind === "formula") return formulas.has(item.ref) ? [item] : [];
-    if (item.kind !== "input" && item.kind !== "result") return [item];
+  function place<T extends LayoutLeaf>(item: T): T | undefined {
+    if (item.kind === "formula") return formulas.has(item.ref) ? item : undefined;
+    if (item.kind !== "input" && item.kind !== "result") return item;
     // Editing a legacy result can give it a declared ID for the first time.
     const replacement = item.kind === "result" && item.ref.startsWith("formula:") && !remaining.has(itemKey(item))
       ? resultForFormula.get(item.ref.slice("formula:".length)) : undefined;
     const placement = replacement ? { ...item, ref: replacement } : item;
-    return remaining.delete(itemKey(placement)) ? [placement] : [];
+    return remaining.delete(itemKey(placement)) ? placement : undefined;
+  }
+  const items = previous.flatMap((item): LayoutItem[] => {
+    if (item.kind !== "row") {
+      const placed = place(item);
+      return placed ? [placed] : [];
+    }
+    const cells = item.items.flatMap(cell => {
+      const child = place(cell.item);
+      return child ? [{ ...cell, item: child }] : [];
+    });
+    return cells.length ? [{ ...item, items: cells }] : [];
   });
   // An explicit formula already displays the otherwise implicit result.
-  for (const item of items) if (item.kind === "formula") remaining.delete(`result:formula:${item.ref}`);
+  for (const item of layoutLeaves(items)) if (item.kind === "formula") remaining.delete(`result:formula:${item.ref}`);
   return appendMissing ? [...items, ...defaults.filter(item => remaining.has(itemKey(item)))] : items;
 }
 
@@ -95,21 +120,19 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
   let pdfBytes = 0;
   let bytes = 0;
   const encoder = new TextEncoder();
-  for (const [index, raw] of value.entries()) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("невалиден елемент");
-    if (raw.kind === "diagram") {
-      if (++diagrams > diagramLimits.diagrams || !validDiagram(raw, graphicsSources)) {
-        const cleaned = layout ??= value.slice();
-        cleaned[index] = undefined;
-        if (diagrams <= diagramLimits.diagrams + 1) diagramNotices.set(index, {
-          kind: "text", text: `Чертежът на позиция ${index + 1} е пропуснат поради невалидни данни или надхвърлен лимит.`,
-        });
-      }
-      continue;
-    }
+  function plainObject(value: unknown): value is Record<string, unknown> {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  function number(value: unknown, min: number, max: number): value is number {
+    return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+  }
+  function validateItem(raw: Record<string, unknown>, position: string): void {
     const { when, ...item } = raw;
     if (Object.hasOwn(raw, "when")) {
-      const field = when && conditionInputs.get(when.ref);
+      if (!plainObject(when) || typeof when.ref !== "string" || typeof when.equals !== "number") {
+        fail("невалидно условие за показване");
+      }
+      const field = conditionInputs.get(when.ref);
       if (!field || Object.keys(when).length !== 2 || !Number.isFinite(when.equals) ||
         (field.choices && !field.choices.includes(when.equals))) fail("невалидно условие за показване");
     }
@@ -119,6 +142,27 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
       assetKinds.set(item.assetId, item.kind);
     }
     switch (item.kind) {
+      case "row": {
+        if (Object.keys(item).some(key => !["kind", "items", "gap"].includes(key)) ||
+          (Object.hasOwn(item, "gap") && !number(item.gap, 0, 48)) ||
+          !Array.isArray(item.items) || !item.items.length || item.items.length > 40) {
+          fail(`невалиден хоризонтален ред на позиция ${position}`);
+        }
+        for (const [index, cell] of item.items.entries()) {
+          if (!plainObject(cell) || Object.keys(cell).some(key => !["item", "width", "weight", "minWidth", "label", "control"].includes(key)) ||
+            !plainObject(cell.item) || typeof cell.item.kind !== "string" || !rowKinds.has(cell.item.kind) ||
+            (Object.hasOwn(cell, "width") && (!number(cell.width, 44, 768) || Object.hasOwn(cell, "weight") || Object.hasOwn(cell, "minWidth"))) ||
+            (Object.hasOwn(cell, "weight") && !number(cell.weight, .25, 12)) ||
+            (Object.hasOwn(cell, "minWidth") && !number(cell.minWidth, 44, 768)) ||
+            (Object.hasOwn(cell, "label") && (cell.item.kind !== "input" || (cell.label !== "above" && cell.label !== "side"))) ||
+            (Object.hasOwn(cell, "control") && (cell.item.kind !== "input" || cell.control !== "select" ||
+              typeof cell.item.ref !== "string" || !conditionInputs.get(cell.item.ref)?.choices))) {
+            fail(`невалидна клетка ${position}.${index + 1}`);
+          }
+          validateItem(cell.item, `${position}.${index + 1}`);
+        }
+        break;
+      }
       case "input":
       case "result":
       case "formula":
@@ -174,10 +218,24 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
         break;
       }
       default:
-        fail(`непознат вид елемент на позиция ${index + 1}: ${String(item.kind).slice(0, 60)}`);
+        fail(`непознат вид елемент на позиция ${position}: ${String(item.kind).slice(0, 60)}`);
     }
+  }
+  for (const [index, raw] of value.entries()) {
+    if (!plainObject(raw)) fail("невалиден елемент");
+    if (raw.kind === "diagram") {
+      if (++diagrams > diagramLimits.diagrams || !validDiagram(raw, graphicsSources)) {
+        const cleaned = layout ??= value.slice();
+        cleaned[index] = undefined;
+        if (diagrams <= diagramLimits.diagrams + 1) diagramNotices.set(index, {
+          kind: "text", text: `Чертежът на позиция ${index + 1} е пропуснат поради невалидни данни или надхвърлен лимит.`,
+        });
+      }
+      continue;
+    }
+    validateItem(raw, String(index + 1));
     const sizeMetadata = { ...raw };
-    if (item.kind === "image" || item.kind === "pdf") delete sizeMetadata.data;
+    if (raw.kind === "image" || raw.kind === "pdf") delete sizeMetadata.data;
     bytes += encoder.encode(JSON.stringify(sizeMetadata)).length + 1;
     if (bytes > layoutLimit) fail("подредбата надхвърля 512 KiB");
   }

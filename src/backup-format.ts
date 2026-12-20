@@ -133,7 +133,7 @@ function validateManifest(value: unknown): Manifest {
       invalid("Метаданните на калкулатора не съответстват на версията на архива.");
     }
     if (definition.name !== entry.name) invalid("Несъответстващо име на калкулатор.");
-    if (record.version !== 4 && definition.layout?.some(item => item.kind === "pdf" || item.when)) invalid("Подредбата изисква резервно копие версия 4.");
+    if (record.version !== 4 && definition.layout?.some(item => item.kind === "pdf" || item.kind === "row" || item.when)) invalid("Подредбата изисква резервно копие версия 4.");
     if (definition.layout?.some(item => item.kind === "pdf" && item.data)) invalid("PDF файловете в ZIP се записват отделно.");
     for (const [asset, kind] of assetReferences(definition)) {
       (kind === "image" ? expectedImages : expectedAttachments).add(calculatorImageKey(entry.id, asset));
@@ -228,7 +228,7 @@ export async function exportBackup(
   }
   const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
   const manifest: Manifest = {
-    format, version: attachments.length || snapshot.calculators.some(row => row.definition.layout?.some(item => item.when)) ? 4 : snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    format, version: attachments.length || snapshot.calculators.some(row => row.definition.layout?.some(item => item.kind === "row" || item.when)) ? 4 : snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
     ...(images.length ? { images } : {}),
     ...(attachments.length ? { attachments } : {}),
     ...(snapshot.tags ? { tags: snapshot.tags } : {}),

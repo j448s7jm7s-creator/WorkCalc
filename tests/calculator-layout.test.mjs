@@ -106,7 +106,7 @@ test("the public schema declares every implemented layout kind", async () => {
   const schema = JSON.parse(await readFile(new URL("../dist/formats/calculator-v1.schema.json", import.meta.url), "utf8"));
   const kinds = schema.$defs.layoutItem.oneOf.map(branch =>
     (branch.$ref ? schema.$defs[branch.$ref.split("/").at(-1)] : branch).properties.kind.const);
-  assert.deepEqual(new Set(kinds), new Set([...layout.map(item => item.kind), "pdf", "diagram"]));
+  assert.deepEqual(new Set(kinds), new Set([...layout.map(item => item.kind), "pdf", "diagram", "row"]));
 });
 
 test("structured rich text and a document without calculation results round-trip", () => {

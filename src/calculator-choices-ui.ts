@@ -2,6 +2,7 @@ export function calculatorChoiceControl(
   caption: string,
   initial: readonly number[],
   label: (value: number) => string,
+  forceSelect = false,
 ) {
   const wrapper = document.createElement("div");
   wrapper.className = "calculator-choice-control";
@@ -17,7 +18,7 @@ export function calculatorChoiceControl(
   let buttons: HTMLButtonElement[] = [];
 
   function update(): void {
-    const segmented = options.length >= 2 && options.length <= 4 && select.value !== "";
+    const segmented = !forceSelect && options.length >= 2 && options.length <= 4 && select.value !== "";
     select.hidden = segmented;
     segments.hidden = !segmented;
     for (const button of buttons) {
@@ -32,7 +33,7 @@ export function calculatorChoiceControl(
     if (values.length === options.length && values.every((value, index) => value === options[index])) return;
     options = values;
     select.replaceChildren(...values.map(value => new Option(label(value), String(value))));
-    buttons = values.length >= 2 && values.length <= 4 ? values.map((value, index) => {
+    buttons = !forceSelect && values.length >= 2 && values.length <= 4 ? values.map((value, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("role", "radio");

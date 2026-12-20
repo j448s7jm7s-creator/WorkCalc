@@ -748,118 +748,19 @@
     "layoutItem": {
       "oneOf": [
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "ref"
-          ],
-          "properties": {
-            "kind": {
-              "const": "input"
-            },
-            "ref": {
-              "$ref": "#/$defs/id"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutInput"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "ref"
-          ],
-          "properties": {
-            "kind": {
-              "const": "result"
-            },
-            "ref": {
-              "type": "string",
-              "pattern": "^(?:formula:)?[A-Za-z][A-Za-z0-9_]{0,47}$"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutResult"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "text"
-          ],
-          "properties": {
-            "kind": {
-              "const": "section"
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120,
-              "pattern": "\\S"
-            },
-            "style": {
-              "$ref": "#/$defs/documentStyle"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutSection"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "text"
-          ],
-          "properties": {
-            "kind": {
-              "const": "subtitle"
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 120,
-              "pattern": "\\S"
-            },
-            "style": {
-              "$ref": "#/$defs/documentStyle"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutSubtitle"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "text"
-          ],
-          "properties": {
-            "kind": {
-              "const": "text"
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4000,
-              "pattern": "\\S"
-            },
-            "style": {
-              "$ref": "#/$defs/documentStyle"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutText"
         },
         {
           "type": "object",
@@ -1063,48 +964,10 @@
           }
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "ref"
-          ],
-          "properties": {
-            "kind": {
-              "const": "formula"
-            },
-            "ref": {
-              "$ref": "#/$defs/id"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutFormula"
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "text"
-          ],
-          "properties": {
-            "kind": {
-              "const": "resultHeading"
-            },
-            "text": {
-              "type": "string",
-              "maxLength": 120,
-              "minLength": 1,
-              "pattern": "\\S"
-            },
-            "style": {
-              "$ref": "#/$defs/documentStyle"
-            },
-            "when": {
-              "$ref": "#/$defs/layoutCondition"
-            }
-          }
+          "$ref": "#/$defs/layoutResultHeading"
         },
         {
           "type": "object",
@@ -1135,6 +998,9 @@
         },
         {
           "$ref": "#/$defs/diagramItem"
+        },
+        {
+          "$ref": "#/$defs/layoutRow"
         }
       ]
     },
@@ -2033,6 +1899,297 @@
           }
         }
       ]
+    },
+    "layoutInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "const": "input"
+        },
+        "ref": {
+          "$ref": "#/$defs/id"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "const": "result"
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^(?:formula:)?[A-Za-z][A-Za-z0-9_]{0,47}$"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "const": "section"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S"
+        },
+        "style": {
+          "$ref": "#/$defs/documentStyle"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutSubtitle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "const": "subtitle"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S"
+        },
+        "style": {
+          "$ref": "#/$defs/documentStyle"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "pattern": "\\S"
+        },
+        "style": {
+          "$ref": "#/$defs/documentStyle"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutFormula": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "const": "formula"
+        },
+        "ref": {
+          "$ref": "#/$defs/id"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutResultHeading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "const": "resultHeading"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "style": {
+          "$ref": "#/$defs/documentStyle"
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        }
+      }
+    },
+    "layoutRowItem": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/layoutInput"
+        },
+        {
+          "$ref": "#/$defs/layoutResult"
+        },
+        {
+          "$ref": "#/$defs/layoutSection"
+        },
+        {
+          "$ref": "#/$defs/layoutSubtitle"
+        },
+        {
+          "$ref": "#/$defs/layoutText"
+        },
+        {
+          "$ref": "#/$defs/layoutFormula"
+        },
+        {
+          "$ref": "#/$defs/layoutResultHeading"
+        }
+      ]
+    },
+    "layoutRowCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item"
+      ],
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/layoutRowItem"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 44,
+          "maximum": 768
+        },
+        "minWidth": {
+          "type": "number",
+          "minimum": 44,
+          "maximum": 768
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 12
+        },
+        "label": {
+          "enum": [
+            "above",
+            "side"
+          ]
+        },
+        "control": {
+          "const": "select"
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "width",
+                  "weight"
+                ]
+              },
+              {
+                "required": [
+                  "width",
+                  "minWidth"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "label"
+                ]
+              },
+              {
+                "required": [
+                  "control"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "item": {
+                "$ref": "#/$defs/layoutInput"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "layoutRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "items"
+      ],
+      "properties": {
+        "kind": {
+          "const": "row"
+        },
+        "gap": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 48
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/layoutRowCell"
+          }
+        }
+      }
     }
   }
 }

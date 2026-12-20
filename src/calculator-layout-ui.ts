@@ -6,7 +6,7 @@ import { validateNote } from "./note-format.js";
 import { presentedCalculatorLayout } from "./calculator-presentation.js";
 import { displayCaption, resultDescription } from "./calculator-display.js";
 import { calculatorAssetBlob, decodeCalculatorAsset, rasterBlob } from "./calculator-images.js";
-import { calculatorOutputs, safeLayoutLink } from "./calculator-layout.js";
+import { calculatorOutputs, layoutLeaves, safeLayoutLink, validateLayout } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
@@ -15,7 +15,7 @@ import { diagramSources, validDiagram } from "./diagram-format.js";
 const contentLabels = {
   section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", richText: "Форматиран текст",
   table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", pdf: "PDF документ",
-  diagram: "Технически чертеж", resultHeading: "Заглавие на резултати",
+  diagram: "Технически чертеж", resultHeading: "Заглавие на резултати", row: "Хоризонтален ред",
 } as const;
 
 function showImage(source: Blob | string, alt: string): void {
@@ -108,7 +108,7 @@ function renderTable(item: Extract<LayoutItem, { kind: "table" }>): HTMLElement 
 }
 
 export function layoutContent(
-  item: Exclude<LayoutItem, { ref: string }>, images: ReadonlyMap<string, Blob>, enlarge = false,
+  item: Exclude<LayoutItem, { ref: string } | { kind: "row" }>, images: ReadonlyMap<string, Blob>, enlarge = false,
   report: (error: unknown) => void = () => {},
 ): HTMLElement {
   if (item.kind === "pdf") {
@@ -222,6 +222,7 @@ export function editCalculatorLayout(
   let replacement: Extract<LayoutItem, { kind: "image" }> | undefined;
   const tableDrafts = new WeakMap<LayoutItem, string>();
   const diagramDrafts = new WeakMap<LayoutItem, string>();
+  const rowDrafts = new WeakMap<LayoutItem, string>();
   const graphicsSources = diagramSources(definition);
   const noteDrafts = new WeakMap<LayoutItem, string>();
   const referenceOptions: { kind: "input" | "result" | "formula"; ref: string; control: HTMLButtonElement }[] = [];
@@ -237,8 +238,9 @@ export function editCalculatorLayout(
 
   function render(focusIndex?: number, focusControl = "primary"): void {
     list.replaceChildren();
+    const placed = layoutLeaves(items);
     for (const { kind, ref, control } of referenceOptions) {
-      control.disabled = items.some(item => item.kind === kind && item.ref === ref);
+      control.disabled = placed.some(item => item.kind === kind && item.ref === ref);
     }
     for (const [index, item] of items.entries()) {
       const row = document.createElement("li");
@@ -279,6 +281,12 @@ export function editCalculatorLayout(
         const { kind: _kind, when: _when, ...data } = item;
         const field = editorField("Описание на чертежа (JSON)", diagramDrafts.get(item) ?? JSON.stringify(data, null, 2),
           value => { diagramDrafts.set(item, value); }, true);
+        field.dataset.control = "primary";
+        row.append(field);
+      } else if (item.kind === "row") {
+        const { kind: _kind, when: _when, ...data } = item;
+        const field = editorField("Хоризонтален ред (JSON)", rowDrafts.get(item) ?? JSON.stringify(data, null, 2),
+          value => { rowDrafts.set(item, value); }, true);
         field.dataset.control = "primary";
         row.append(field);
       } else if (item.kind === "pdf") {
@@ -493,6 +501,18 @@ export function editCalculatorLayout(
     get items() {
       if (reading) throw new CalculatorError("Изчакайте обработката на файла.");
       return items.map(item => {
+        const group = rowDrafts.get(item);
+        if (group !== undefined) {
+          let data: unknown;
+          try { data = JSON.parse(group); }
+          catch { throw new CalculatorError("Хоризонтален ред: невалиден JSON."); }
+          if (!data || typeof data !== "object" || Array.isArray(data) || "kind" in data || "when" in data) {
+            throw new CalculatorError("Хоризонтален ред: очакват се items и по избор gap.");
+          }
+          return validateLayout([{ ...data, kind: "row", ...(item.when && { when: item.when }) }],
+            { ...definition, results: [...definition.results.filter(result => !result.combined), ...combined] },
+            message => { throw new CalculatorError(message); })[0];
+        }
         const drawing = diagramDrafts.get(item);
         if (drawing !== undefined) {
           try {

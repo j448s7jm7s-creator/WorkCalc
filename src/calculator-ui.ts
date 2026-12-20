@@ -10,12 +10,12 @@ import { incompatibleOutputs } from "./calculator-compatibility.js";
 import { CalculatorWrites } from "./calculator-writes.js";
 import { CalculatorSession } from "./calculator-session.js";
 import { expressionText } from "./calculator-expression.js";
-import { calculatorOutputs } from "./calculator-layout.js";
+import { calculatorOutputs, layoutLeaves } from "./calculator-layout.js";
 import { formulaReferences } from "./formula-builder.js";
 import { inlineCalculatorAssets } from "./calculator-images.js";
 import { presentedCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
-import type { LayoutItem } from "./calculator-layout.js";
+import type { LayoutCell, LayoutCondition, LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
 import { calculatorResultState, displayCaption, parseDecimal, resultDescription } from "./calculator-display.js";
@@ -318,6 +318,19 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value })),
     ];
     const items = presentedCalculatorLayout(definition);
+    const leaves = layoutLeaves(items);
+    const inputCells = new Map<string, LayoutCell>();
+    const hiddenInputConditions = new Map<string, LayoutCondition[]>();
+    function collectInput(item: LayoutItem, rowWhen?: LayoutCondition): void {
+      if (item.kind === "input") hiddenInputConditions.set(item.ref, [rowWhen, item.when].filter(condition => condition !== undefined));
+    }
+    for (const item of items) {
+      if (item.kind !== "row") collectInput(item);
+      else for (const cell of item.items) {
+        collectInput(cell.item, item.when);
+        if (cell.item.kind === "input") inputCells.set(cell.item.ref, cell);
+      }
+    }
     const usedBy = new Map<string, Set<string>>();
     const references = new Map(definition.formulas.map(({ id, expression }) => [id, formulaReferences([{ expression }])]));
     function addDependencies(name: string, refs: readonly string[]): void {
@@ -335,11 +348,11 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
       refs.forEach(visit);
     }
-    const placed = new Set(items.flatMap(item => item.kind === "result" ? [item.ref] : []));
+    const placed = new Set(leaves.flatMap(item => item.kind === "result" ? [item.ref] : []));
     for (const [index, result] of calculatorOutputs(definition).entries()) {
       if (placed.has(result.id)) addDependencies(resultDescription(result.label) || `Резултат ${index + 1}`, resultReferences(result));
     }
-    for (const item of items) {
+    for (const item of leaves) {
       if (item.kind === "formula") addDependencies(`Формула ${item.ref}`, [item.ref]);
     }
     const fieldElements = new Map<string, HTMLElement>();
@@ -375,6 +388,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       return valid;
     }
     const fields = inputs.map(parameter => {
+      const cell = inputCells.get(parameter.id);
       const label = document.createElement("label");
       const caption = displayCaption(parameter.label, parameter.abbreviation);
       const captionElement = document.createElement("span");
@@ -386,7 +400,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const labels = parameter.choiceLabels;
         const text = Array.isArray(labels) ? labels[parameter.choices!.indexOf(value)] : labels?.[String(value)];
         return text ?? String(value).replace(".", ",");
-      });
+      }, cell?.control === "select");
       if (choice) {
         const { select } = choice;
         input = select;
@@ -495,6 +509,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
       const row = document.createElement("div");
       row.className = "calculator-number-row";
+      if (cell) row.dataset.label = cell.label ?? "above";
       row.append(field);
       const dependencies = usedBy.get(parameter.id);
       if (dependencies?.size) row.append(dependencyControl(caption, dependencies));
@@ -515,19 +530,17 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const sources = diagramSources(definition);
     const calculationIds = new Set([...inputs, ...definition.formulas].map(({ id }) => id));
     const resultRefs = new Map(definition.results.map(({ id, ref }) => [id, ref]));
-    const hiddenInputConditions = new Map(items.flatMap(item => item.kind === "input" && item.when ? [[item.ref, item.when] as const] : []));
     form.classList.add("calculator-arranged");
-    for (const item of items) {
+    function renderBlock(item: Exclude<LayoutItem, { kind: "row" }>): HTMLElement {
       if (item.kind === "diagram") {
         const view = diagramView(item, sources, key => {
           const outcome = session.outcome(calculationIds.has(key) ? key : resultRefs.get(key) ?? key);
           return "value" in outcome ? outcome.value : NaN;
         });
         diagrams.push(view);
-        form.append(view.element);
-        continue;
+        return view.element;
       } else if (item.kind === "input") {
-        form.append(fieldElements.get(item.ref)!);
+        return fieldElements.get(item.ref)!;
       } else if (item.kind === "result") {
         const result = document.createElement("p");
         const caption = document.createElement("span");
@@ -560,7 +573,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         } else result.append(caption, ": ", value, toggle, description);
         resultElements.set(item.ref, { caption, value, note, expression: description });
         result.setAttribute("aria-live", "polite");
-        form.append(result);
+        return result;
       } else if (item.kind === "formula") {
         const row = document.createElement("p");
         row.className = "calculator-layout-formula";
@@ -568,11 +581,30 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const value = document.createElement("output");
         formulaElements.set(item.ref, { row, expression, value });
         row.append(expression, value);
-        form.append(row);
-      } else if (!("ref" in item)) {
-        form.append(layoutContent(item, images, true, report));
+        return row;
       }
-      if (item.when) conditions.push({ element: form.lastElementChild as HTMLElement, ...item.when });
+      return layoutContent(item, images, true, report);
+    }
+    for (const item of items) {
+      let element: HTMLElement;
+      if (item.kind === "row") {
+        element = document.createElement("div");
+        element.className = "calculator-layout-row";
+        if (item.gap !== undefined) element.style.gap = `${item.gap}px`;
+        for (const cell of item.items) {
+          const wrapper = document.createElement("div");
+          wrapper.className = "calculator-layout-cell";
+          const width = cell.width ?? cell.minWidth ?? (cell.label === "side" ? 144 : 104);
+          wrapper.style.setProperty("--calculator-cell-min", `${width}px`);
+          if (cell.width !== undefined) wrapper.dataset.fixedWidth = "";
+          else wrapper.style.setProperty("--calculator-cell-weight", String(cell.weight ?? 1));
+          wrapper.append(renderBlock(cell.item));
+          if (cell.item.when) conditions.push({ element: wrapper, ...cell.item.when });
+          element.append(wrapper);
+        }
+      } else element = renderBlock(item);
+      form.append(element);
+      if (item.when && item.kind !== "diagram") conditions.push({ element, ...item.when });
     }
     if (!resultElements.size && definition.layout === undefined) {
       const empty = document.createElement("p");
@@ -602,8 +634,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         } catch (cause) {
           values.set(parameter.id, NaN);
           input.setAttribute("aria-invalid", "true");
-          const when = hiddenInputConditions.get(parameter.id);
-          if (!when || raw.get(when.ref) === when.equals) fieldError ??= (cause as Error).message;
+          if (hiddenInputConditions.get(parameter.id)?.every(when => raw.get(when.ref) === when.equals) !== false) {
+            fieldError ??= (cause as Error).message;
+          }
         }
       }
       for (const { element, ref, equals } of conditions) element.hidden = values.get(ref) !== equals;
@@ -623,7 +656,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const computed = "value" in outcome ? numberFormat.format(outcome.value) : "—";
         if (expression.textContent !== text) expression.textContent = text;
         if (value.value !== computed) value.value = computed;
-        if (!row.hidden && "error" in outcome) formulaError ??= outcome.error;
+        if (!row.closest("[hidden]") && "error" in outcome) formulaError ??= outcome.error;
       }
       for (const [id, { caption, value, note, expression }] of resultElements) {
         const row = display.get(id);
@@ -635,7 +668,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const expanded = expressions.get(ref);
         expression.textContent = expanded === undefined ? format(ref) : expressionText(expanded, format);
       }
-      const unavailableVisible = [...resultElements.keys()].find(id => unavailable.has(id) && !resultElements.get(id)!.value.closest("p")?.hidden);
+      const unavailableVisible = [...resultElements.keys()].find(id => unavailable.has(id) && !resultElements.get(id)!.value.closest("[hidden]"));
       const message = fieldError ?? formulaError ?? (unavailableVisible ? unavailable.get(unavailableVisible) : undefined);
       error.hidden = !message;
       error.textContent = message ?? "";

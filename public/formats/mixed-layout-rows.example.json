@@ -1,0 +1,146 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "Хоризонтален ред — смесени полета",
+      "parameters": [
+        {
+          "id": "mode",
+          "label": "Покажи детайла",
+          "default": 1,
+          "choices": [
+            0,
+            1
+          ],
+          "choiceLabels": [
+            "Не",
+            "Да"
+          ]
+        },
+        {
+          "id": "length",
+          "label": "Дължина",
+          "default": 120,
+          "min": 1,
+          "unit": "мм"
+        },
+        {
+          "id": "section",
+          "label": "Дебелина",
+          "default": 16,
+          "choices": [
+            16,
+            18,
+            19
+          ],
+          "choiceLabels": [
+            "16 мм",
+            "18 мм",
+            "19 мм"
+          ]
+        },
+        {
+          "id": "finish",
+          "label": "Покритие",
+          "default": 1,
+          "choices": [
+            1,
+            2,
+            3
+          ],
+          "choiceLabels": [
+            "A",
+            "B",
+            "C"
+          ]
+        }
+      ],
+      "constants": [],
+      "tables": [],
+      "formulas": [
+        {
+          "id": "total",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "length"
+              },
+              {
+                "ref": "section"
+              }
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "ready",
+          "ref": "total",
+          "label": "Общ размер",
+          "unit": "мм"
+        }
+      ],
+      "layout": [
+        {
+          "kind": "input",
+          "ref": "mode"
+        },
+        {
+          "kind": "row",
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "length"
+              },
+              "width": 180,
+              "label": "side"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "section"
+              },
+              "weight": 1,
+              "minWidth": 120,
+              "control": "select"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "finish"
+              },
+              "weight": 2,
+              "minWidth": 140
+            },
+            {
+              "item": {
+                "kind": "text",
+                "text": "Този текст се вижда при 18 мм.",
+                "when": {
+                  "ref": "section",
+                  "equals": 18
+                }
+              },
+              "minWidth": 100
+            },
+            {
+              "item": {
+                "kind": "result",
+                "ref": "ready"
+              },
+              "minWidth": 136
+            }
+          ],
+          "when": {
+            "ref": "mode",
+            "equals": 1
+          },
+          "gap": 10
+        }
+      ]
+    }
+  ]
+}
