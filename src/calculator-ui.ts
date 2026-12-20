@@ -17,7 +17,6 @@ import { presentedCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
-import { calculatorLock } from "./calculator-lock.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
 import { calculatorResultState, displayCaption, parseDecimal, resultDescription } from "./calculator-display.js";
 import { CalculatorError, decodeCalculators, encodeCalculators, readCalculatorFiles, validateCalculator, checkedInput } from "./calculator.js";
@@ -38,6 +37,43 @@ type LibraryNavigation = {
   restore: (position: LibraryPosition) => void;
 };
 type Destination = { parentId?: string | null; pdfId?: string };
+
+function dependencyControl(caption: string, dependencies: ReadonlySet<string>): DocumentFragment {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "calculator-dependency-button";
+  button.setAttribute("aria-label", `Зависимости · ${caption}`);
+  const icon = document.createElement("span");
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "↗";
+  button.append(icon);
+
+  const popup = document.createElement("div");
+  popup.id = `dependency-${crypto.randomUUID()}`;
+  popup.className = "calculator-dependency-popup";
+  popup.setAttribute("popover", "auto");
+  popup.setAttribute("aria-label", `Зависимости · ${caption}`);
+  button.setAttribute("popovertarget", popup.id);
+  const title = document.createElement("strong");
+  title.textContent = "Участва в";
+  const list = document.createElement("ul");
+  for (const name of dependencies) {
+    const item = document.createElement("li");
+    item.textContent = name;
+    list.append(item);
+  }
+  popup.append(title, list);
+  button.addEventListener("click", () => {
+    const box = button.getBoundingClientRect();
+    const above = box.bottom > window.innerHeight / 2;
+    popup.style.insetInlineEnd = `${Math.max(8, window.innerWidth - box.right)}px`;
+    popup.style.top = above ? "auto" : `${box.bottom}px`;
+    popup.style.bottom = above ? `${window.innerHeight - box.top}px` : "auto";
+  });
+  const control = document.createDocumentFragment();
+  control.append(button, popup);
+  return control;
+}
 
 export function setupCalculators(database: IDBDatabase, navigation: LibraryNavigation) {
   const opener = document.querySelector<HTMLButtonElement>("#calculators-open")!;
@@ -207,7 +243,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   function testForm(
     definition: Calculator,
     onValue?: (patch: ReadonlyMap<string, number> | undefined) => Promise<boolean> | undefined,
-    onLock?: (id: string, locked: boolean, value: number) => Promise<Calculator | undefined>,
     images: ReadonlyMap<string, Blob> = new Map(),
   ): HTMLFormElement {
     const form = document.createElement("form");
@@ -223,29 +258,35 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     }
     const inputs: Calculator["parameters"] = [
       ...definition.parameters,
-      ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value, locked: row.locked })),
+      ...definition.constants.map(row => ({ id: row.id, label: row.id, default: row.value })),
     ];
-    const usedBy = new Map<string, string[]>();
-    if (definition.layout !== undefined) {
-      const references = new Map(definition.formulas.map(({ id, expression }) => [id, formulaReferences([{ expression }])]));
-      const placed = new Set(presentedCalculatorLayout(definition).flatMap(item => item.kind === "result" ? [item.ref] : []));
-      for (const [index, result] of calculatorOutputs(definition).entries()) {
-        if (!placed.has(result.id)) continue;
-        const name = resultDescription(result.label) || `Резултат ${index + 1}`;
-        const visited = new Set<string>();
-        function visit(ref: string): void {
-          if (visited.has(ref)) return;
-          visited.add(ref);
-          const nested = references.get(ref);
-          if (nested) nested.forEach(visit);
-          else usedBy.set(ref, [...usedBy.get(ref) ?? [], name]);
+    const items = presentedCalculatorLayout(definition);
+    const usedBy = new Map<string, Set<string>>();
+    const references = new Map(definition.formulas.map(({ id, expression }) => [id, formulaReferences([{ expression }])]));
+    function addDependencies(name: string, refs: readonly string[]): void {
+      const visited = new Set<string>();
+      function visit(ref: string): void {
+        if (visited.has(ref)) return;
+        visited.add(ref);
+        const nested = references.get(ref);
+        if (nested) nested.forEach(visit);
+        else {
+          const names = usedBy.get(ref) ?? new Set<string>();
+          names.add(name);
+          usedBy.set(ref, names);
         }
-        resultReferences(result).forEach(visit);
       }
+      refs.forEach(visit);
+    }
+    const placed = new Set(items.flatMap(item => item.kind === "result" ? [item.ref] : []));
+    for (const [index, result] of calculatorOutputs(definition).entries()) {
+      if (placed.has(result.id)) addDependencies(resultDescription(result.label) || `Резултат ${index + 1}`, resultReferences(result));
+    }
+    for (const item of items) {
+      if (item.kind === "formula") addDependencies(`Формула ${item.ref}`, [item.ref]);
     }
     const fieldElements = new Map<string, HTMLElement>();
     const setLinkedText = new Map<string, (value?: number) => void>();
-    const setLinkedLock = new Map<string, (locked: boolean, pending: boolean) => void>();
     const groupErrors = new Map<string, string>();
     const dynamicGroups = definition.linkedInputs?.filter(dynamicGroup) ?? [];
     const pendingDrivers = new Map<string, number>();
@@ -311,8 +352,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         ? String(parameter.default).replace(".", ",") : String(parameter.default);
       let inactive = false;
       let savedText = input.value;
-      let lockControl: ReturnType<typeof calculatorLock> | undefined;
-      let locked = parameter.locked === true;
       const read = () => parseDecimal(inactive ? savedText : input.value);
       function setActive(active: boolean): void {
         if (inactive === !active) return;
@@ -322,8 +361,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
           else if (input.options[input.options.length - 1]?.value === "") input.remove(input.options.length - 1);
         }
         input.value = previousText = inactive ? (input instanceof HTMLInputElement ? "–" : "") : savedText;
-        input.disabled = inactive || (input instanceof HTMLSelectElement && locked);
-        if (lockControl) lockControl.button.disabled = inactive;
+        input.disabled = inactive;
       }
       let previousText = input.value;
       const group = linkedGroup(definition, parameter.id);
@@ -393,49 +431,17 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       if (choice) {
         field.className = "calculator-choice-row";
         field.append(captionElement, choice.wrapper);
-      } else label.append(input);
-      if (onLock) {
-        const row = document.createElement("div");
-        row.className = "calculator-number-row";
-        const lock = lockControl = calculatorLock(input, caption, locked, async next => {
-          if (inactive || (group && groupErrors.has(group.base))) return;
-          changed();
-          let value: number;
-          try { value = checkedInput(parameter, read()); }
-          catch { return; }
-          if (group) {
-            const ids = linkedFields(group);
-            for (const id of ids) setLinkedLock.get(id)!(next || locked, true);
-            const saved = await onLock(parameter.id, next, value);
-            for (const id of ids) setLinkedLock.get(id)!(saved ? next : !next, false);
-            return;
-          }
-          lock.button.disabled = true;
-          if (next) lock.set(true);
-          choice?.update();
-          const saved = await onLock(parameter.id, next, value);
-          if (saved) locked = next;
-          lock.set(locked);
-          choice?.update();
-          lock.button.disabled = false;
-        });
-        if (group) setLinkedLock.set(parameter.id, (next, pending) => {
-          locked = next;
-          lock.set(next);
-          lock.button.disabled = pending;
-        });
-        row.append(field, lock.button);
-        if (definition.layout !== undefined) {
-          const hint = document.createElement("small");
-          hint.className = "calculator-input-dependency";
-          const names = usedBy.get(parameter.id);
-          hint.textContent = names?.length ? `Участва в: ${names.join(", ")}` : "Не участва в изчисленията";
-          hint.id = `dependency-${parameter.id}`;
-          input.setAttribute("aria-describedby", hint.id);
-          row.append(hint);
-        }
-        fieldElements.set(parameter.id, row);
-      } else fieldElements.set(parameter.id, field);
+      } else {
+        label.className = "calculator-numeric-field";
+        if (parameter.style?.size) label.dataset.styleSize = parameter.style.size;
+        label.append(input);
+      }
+      const row = document.createElement("div");
+      row.className = "calculator-number-row";
+      row.append(field);
+      const dependencies = usedBy.get(parameter.id);
+      if (dependencies?.size) row.append(dependencyControl(caption, dependencies));
+      fieldElements.set(parameter.id, row);
       return { parameter, read, input, setActive, choice };
     });
     const resultElements = new Map<string, { caption: HTMLElement; value: HTMLElement; note: HTMLElement; expression: HTMLElement }>();
@@ -447,7 +453,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const error = document.createElement("p");
     error.setAttribute("role", "status");
     error.hidden = true;
-    const items = presentedCalculatorLayout(definition);
     const conditions: { element: HTMLElement; ref: string; equals: number }[] = [];
     const hiddenInputConditions = new Map(items.flatMap(item => item.kind === "input" && item.when ? [[item.ref, item.when] as const] : []));
     form.classList.add("calculator-arranged");
@@ -594,17 +599,6 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }, error => {
         if (view.isConnected && turn === revision) report(error);
         return false;
-      });
-      return write;
-    }, (id, locked, value) => {
-      const turn = ++revision;
-      const write = writes.enqueue(() => updateCalculatorValues(database, record.id, new Map([[id, value]]), new Map([[id, locked]]))).then(definition => {
-        record.definition = definition;
-        if (view.isConnected && turn === revision) status.textContent = locked ? "Полето е заключено." : "Полето е отключено.";
-        return definition;
-      }, error => {
-        if (view.isConnected && turn === revision) report(error);
-        return undefined;
       });
       return write;
     }, images);

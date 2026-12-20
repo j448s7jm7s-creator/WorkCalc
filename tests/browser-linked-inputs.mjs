@@ -8,7 +8,7 @@ const engine = process.env.WORKCALC_BROWSER || "chromium";
 const { [engine]: browserType } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
 const fixture = new URL("../public/formats/movento-linked-inputs-example.json", import.meta.url);
 
-test("MOVENTO import, live edits from each field, group lock, export and reopen", async () => {
+test("MOVENTO import, live edits from each field, legacy locks ignored, export and reopen", async () => {
   const browser = await browserType.launch(engine === "chromium" ? { executablePath: process.env.SHOPDRAW_CHROMIUM } : {});
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
@@ -16,8 +16,10 @@ test("MOVENTO import, live edits from each field, group lock, export and reopen"
     const dialog = page.locator("#calculators-dialog");
     const arranged = dialog.locator(".calculator-arranged");
     const fields = arranged.locator("input");
-    const content = await readFile(fixture, "utf8");
-    const model = JSON.parse(content).calculators[0];
+    const source = JSON.parse(await readFile(fixture, "utf8"));
+    const model = source.calculators[0];
+    for (const field of model.parameters) field.locked = true;
+    const content = JSON.stringify(source);
     const open = () => page.locator("#entries").getByRole("button", { name: model.name, exact: true }).click();
     const shown = () => fields.evaluateAll(nodes => nodes.map(node => node.value));
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
@@ -30,7 +32,7 @@ test("MOVENTO import, live edits from each field, group lock, export and reopen"
       } else {
         const chosen = page.waitForEvent("filechooser");
         await page.locator("#import-calculator-json").click();
-        await (await chosen).setFiles(fixture.pathname);
+        await (await chosen).setFiles({ name: "movento.json", mimeType: "application/json", buffer: Buffer.from(content) });
       }
       await arranged.getByText("Предна царга: 100 мм", { exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Потвърди запис" }).click();
@@ -50,21 +52,17 @@ test("MOVENTO import, live edits from each field, group lock, export and reopen"
       assert.deepEqual(await shown(), expected);
       await arranged.getByText(result, { exact: true }).waitFor();
     }
-    await arranged.getByRole("button", { name: /^Заключи/ }).nth(1).click();
-    await dialog.getByText("Полето е заключено.", { exact: true }).waitFor();
-    assert.ok((await fields.evaluateAll(nodes => nodes.map(node => node.readOnly))).every(Boolean));
+    await dialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
     await page.reload();
-    await arranged.waitFor();
     await fields.first().waitFor();
     assert.deepEqual(await shown(), ["214,5", "228,5", "250,5"]);
-    assert.ok((await fields.evaluateAll(nodes => nodes.map(node => node.readOnly))).every(Boolean));
-    await arranged.getByRole("button", { name: /^Отключи/ }).last().click();
-    await dialog.getByText("Полето е отключено.", { exact: true }).waitFor();
+    assert.ok((await fields.evaluateAll(nodes => nodes.map(node => !node.readOnly && !node.disabled))).every(Boolean));
     await dialog.getByLabel("Още действия", { exact: true }).click();
     const download = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "Експортирай JSON", exact: true }).click();
     const exported = JSON.parse(await readFile(await (await download).path(), "utf8")).calculators[0];
     assert.deepEqual(exported.linkedInputs, model.linkedInputs);
+    assert.ok(exported.parameters.every(field => field.locked));
     assert.deepEqual(exported.parameters.map(field => field.default), [214.5, 228.5, 250.5]);
     await dialog.getByLabel("Още действия", { exact: true }).click();
     await dialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();

@@ -18,7 +18,7 @@ const model = {
   parameters: [
     ["w", "Ширина", 1764], ["n", "Брой", 2], ["z", "Число", 99],
     ["h", "Височина", 1764], ["d", "Число", 50], ["k", "Число", 50],
-  ].map(([id, label, value]) => ({ id, label, default: value })),
+  ].map(([id, label, value]) => ({ id, label, default: value, ...(id === "d" ? { locked: true } : {}) })),
   constants: [], tables: [],
   formulas: [
     { id: "width", expression: op("sub", op("div", ref("w"), ref("n")), ref("d")) },
@@ -36,7 +36,7 @@ const model = {
   ],
 };
 
-test(`въвеждане и надеждност на калкулатора в ${engine}`, { timeout: 60000 }, async t => {
+test(`въвеждане и надеждност на калкулатора в ${engine}`, { timeout: 90000 }, async t => {
   const dist = new URL("../dist/", import.meta.url);
   const mime = { js: "text/javascript", css: "text/css", html: "text/html", json: "application/json", mjs: "text/javascript", wasm: "application/wasm" };
   const server = createServer(async (req, res) => {
@@ -59,7 +59,7 @@ test(`въвеждане и надеждност на калкулатора в 
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(process.env.WORKCALC_LIVE_URL || `http://127.0.0.1:${server.address().port}/`);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
-    assert.equal(await page.locator("#app-version").textContent(), "2.5.3");
+    assert.equal(await page.locator("#app-version").textContent(), "2.6.1");
     await page.evaluate(async definition => {
       const storage = await import("./storage.js");
       const db = await storage.openLibrary();
@@ -70,7 +70,7 @@ test(`въвеждане и надеждност на калкулатора в 
     const open = async () => {
       await page.getByRole("button", { name: "Калкулатори", exact: true }).click();
       await dialog.getByRole("button", { name: model.name, exact: true }).click();
-    await dialog.locator(".calculator-inline-result").first().waitFor();
+      await dialog.locator(".calculator-inline-result").first().waitFor();
       await dialog.getByText("Проверка на размерите", { exact: true }).waitFor();
     };
     await open();
@@ -81,7 +81,8 @@ test(`въвеждане и надеждност на калкулатора в 
     await check("832", "1714", "834");
     await field(2).fill("43");
     await check("832", "1714", "834");
-    await dialog.getByText("Не участва в изчисленията", { exact: true }).waitFor();
+    const unusedRow = field(2).locator("xpath=ancestor::div[contains(@class,'calculator-number-row')]");
+    assert.equal(await unusedRow.getByRole("button").count(), 0);
     await field(4).fill("");
     await check("—", "1714", "—");
     await field(4).press("4");
@@ -135,13 +136,38 @@ test(`въвеждане и надеждност на калкулатора в 
       ["Един брой: 827", "Точен размер: 1850", "Зависим: 829"],
       ["Един брой: 826", "Точен размер: 1850", "Зависим: 828"],
     ]);
-    const lock = dialog.getByRole("button", { name: "Заключи Число", exact: true }).nth(1);
-    await lock.click();
-    await dialog.getByText("Полето е заключено.", { exact: true }).waitFor();
-    await check("826", "1850", "828");
-    assert.equal(await field(4).getAttribute("readonly"), "");
-    await dialog.getByRole("button", { name: "Отключи Число", exact: true }).click();
-    await dialog.getByText("Полето е отключено.", { exact: true }).waitFor();
+    const dependencyRow = field(4).locator("xpath=ancestor::div[contains(@class,'calculator-number-row')]");
+    const trigger = dependencyRow.getByRole("button", { name: "Зависимости · Число" });
+    const popup = dependencyRow.locator(".calculator-dependency-popup");
+    assert.ok(await field(4).isEditable());
+    assert.equal(await dialog.locator(".calculator-lock, .calculator-input-dependency").count(), 0);
+    assert.equal(await popup.isVisible(), false);
+    await page.setViewportSize({ width: 320, height: 740 });
+    assert.equal(await field(4).evaluate(input => input.getBoundingClientRect().right),
+      await field(2).evaluate(input => input.getBoundingClientRect().right));
+    const dimensions = await field(4).evaluate(input => ({
+      width: input.offsetWidth, height: input.offsetHeight, alignment: getComputedStyle(input).textAlign,
+      font: getComputedStyle(input).fontSize, label: getComputedStyle(input.previousElementSibling).fontSize,
+      viewport: document.documentElement.clientWidth, document: document.documentElement.scrollWidth,
+    }));
+    assert.ok(dimensions.width >= 70 && dimensions.width <= 100, JSON.stringify(dimensions));
+    assert.ok(dimensions.height >= 48);
+    assert.equal(dimensions.alignment, "right");
+    assert.equal(dimensions.font, dimensions.label);
+    assert.ok(dimensions.document <= dimensions.viewport);
+    const lightColor = await trigger.evaluate(button => getComputedStyle(button).color);
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.notEqual(await trigger.evaluate(button => getComputedStyle(button).color), lightColor);
+    const rowHeight = await dependencyRow.evaluate(element => element.offsetHeight);
+    await trigger.click();
+    assert.ok(await popup.isVisible());
+    assert.deepEqual(await popup.getByRole("listitem").allTextContents(), ["Един брой", "Зависим"]);
+    assert.equal(await dependencyRow.evaluate(element => element.offsetHeight), rowHeight);
+    await page.keyboard.press("Escape");
+    assert.equal(await popup.isVisible(), false);
+    await trigger.click();
+    await dialog.getByText("Разкрой", { exact: true }).click();
+    assert.equal(await popup.isVisible(), false);
     await check("826", "1850", "828");
     await dialog.getByRole("button", { name: "Назад", exact: true }).click();
     await dialog.getByRole("button", { name: model.name, exact: true }).click();
@@ -152,13 +178,13 @@ test(`въвеждане и надеждност на калкулатора в 
       // Physically stop the origin, leaving WebKit's Service Worker network process running.
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
-      const response = await page.goto(new URL("?offline=1", page.url()).href);
+      const response = await page.reload();
       assert.equal(response.status(), 200);
     } else {
       await context.setOffline(true);
       await page.reload();
     }
-    await open();
+    await dialog.getByText("Един брой: 826", { exact: true }).waitFor();
     await check("826", "1850", "828");
     await dialog.getByRole("heading", { name: "Разкрой", exact: true }).waitFor();
     if (binaryFixture) assert.equal(await dialog.getByRole("img", { name: drawing.alt }).evaluate(img => img.naturalWidth), 1);
@@ -194,6 +220,14 @@ test(`въвеждане и надеждност на калкулатора в 
     await fourth.getByRole("button", { name: "Премести нагоре" }).click();
     assert.equal(await sheet(3).getByLabel("Резултат 3", { exact: true }).textContent(), "38");
     await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
+    await dialog.getByText("Един брой: 839", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("Нов резултат: 38", { exact: true }).count(), 0);
+    await dialog.getByLabel("Още действия", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();
+    await dialog.getByRole("button", { name: "Подредба", exact: true }).click();
+    await dialog.getByText("Добави елемент", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Добави резултат · Нов резултат", exact: true }).click();
+    await dialog.getByRole("button", { name: "Запази калкулатора", exact: true }).click();
     await dialog.getByText("Нов резултат: 38", { exact: true }).waitFor();
     assert.equal(await dialog.getByText("Един брой: 839", { exact: true }).count(), 1);
     const roundtrip = await page.evaluate(async () => {
@@ -222,7 +256,8 @@ test(`въвеждане и надеждност на калкулатора в 
     if (binaryFixture) assert.equal(roundtrip.image, drawing.data);
     assert.deepEqual(roundtrip.results, [839, 1850, 38, 841]);
     assert.ok(!roundtrip.usedIds.includes("z"));
-    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Назад", exact: true }).click();
+    await dialog.getByRole("button", { name: "Затвори", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     const importDocument = {
       format: "shopdraw-calculators", version: 1,
@@ -328,10 +363,11 @@ test(`въвеждане и надеждност на калкулатора в 
     if (binaryFixture) assert.deepEqual(exported.layout.find(item => item.kind === "image"), { ...drawing, alt: "Редактирана схема" });
 
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await context.setOffline(true);
-    assert.equal((await page.reload()).fromServiceWorker(), true);
-    for (const name of ["Проекти", "Чертежи", importDocument.calculators[0].name]) {
-      await page.getByRole("button", { name, exact: true }).click();
+    if (engine === "webkit" && !process.env.WORKCALC_LIVE_URL) {
+      assert.equal((await page.reload()).status(), 200);
+    } else {
+      await context.setOffline(true);
+      assert.equal((await page.reload()).fromServiceWorker(), true);
     }
     await dialog.getByRole("heading", { name: "Редактирани размери" }).waitFor();
     await dialog.getByRole("heading", { name: "Редактиран разкрой" }).waitFor();

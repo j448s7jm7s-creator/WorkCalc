@@ -65,10 +65,10 @@ test("статичен PWA проект, локално хранилище и р
     await page.goto(url);
     await page.getByText("Готово за работа офлайн", { exact: true }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "bg");
-    await page.getByText("Версия 2.6.0", { exact: true }).click();
+    await page.getByText("Версия 2.6.1", { exact: true }).click();
     await page.getByRole("button", { name: "Провери за обновяване" }).click();
     await page.getByText("Заредената версия е актуална.", { exact: true }).waitFor();
-    await page.getByText("Версия 2.6.0", { exact: true }).click();
+    await page.getByText("Версия 2.6.1", { exact: true }).click();
     await page.getByText("Инсталиране", { exact: true }).click();
     assert.equal(await page.getByText(/Добавяне към началния екран/).isVisible(), true);
     for (const width of [320, 390, 768, 1440]) {
@@ -391,20 +391,12 @@ test("статичен PWA проект, локално хранилище и р
       await calculatorDialog.getByText(expected.at(-1), { exact: true }).waitFor();
       assert.deepEqual(await rendered.allTextContents(), expected);
       if (count === 2 && process.env.WORKCALC_SCREENSHOTS) {
-        await calculatorDialog.getByRole("button", { name: "Заключи Вход 1", exact: true }).click();
-        await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
         await page.screenshot({path: `${process.env.WORKCALC_SCREENSHOTS}/calculator.png`});
       }
       if (count === 10) {
         const input = calculatorDialog.getByLabel("Вход 1", { exact: true });
-        await calculatorDialog.getByRole("button", { name: "Заключи Вход 1", exact: true }).click();
-        await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
-        assert.equal(await input.getAttribute("readonly"), "");
-        await page.reload();
-        assert.equal(await input.getAttribute("readonly"), "");
+        assert.equal(await input.isEditable(), true);
         assert.equal(await input.inputValue(), "564");
-        await calculatorDialog.getByRole("button", { name: "Отключи Вход 1", exact: true }).click();
-        await calculatorDialog.getByText("Полето е отключено.", { exact: true }).waitFor();
         await input.fill("565");
         expected[0] = "Резултат 1: 490";
         await calculatorDialog.getByText(expected[0], { exact: true }).waitFor();
@@ -500,8 +492,11 @@ test("статичен PWA проект, локално хранилище и р
     await arranged.getByText("Насрещник: 138", { exact: true }).waitFor();
     await arranged.getByText("Вертикален размер: 141,5", { exact: true }).waitFor();
     await calculatorDialog.getByText("Стойността е запазена.", { exact: true }).waitFor();
-    await arranged.getByRole("button", { name: "Заключи Общ отстъп", exact: true }).click();
-    await calculatorDialog.getByText("Полето е заключено.", { exact: true }).waitFor();
+    const dependency = arranged.getByRole("button", { name: "Зависимости · Общ отстъп" });
+    await dependency.click();
+    assert.deepEqual(await arranged.locator(".calculator-dependency-popup:popover-open li").allTextContents(),
+      ["Насрещник", "Вертикален размер"]);
+    await dependency.click();
     if (engine === "webkit") offlineAtOrigin = true;
     else await context.setOffline(true);
     await page.reload();
@@ -523,7 +518,7 @@ test("статичен PWA проект, локално хранилище и р
     assert.equal(exportedImages.length, 3);
     assert.deepEqual(Buffer.from(exportedImages.find(item => item.alt === enlargedName).data.split(",")[1], "base64"), largePicture);
     assert.equal(await shared.inputValue(), "101");
-    assert.equal(await shared.getAttribute("readonly"), "");
+    assert.equal(await shared.isEditable(), true);
     assert.equal(await calculatorDialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
     await more();
     await calculatorDialog.getByRole("button", { name: "Редактирай структурата", exact: true }).click();

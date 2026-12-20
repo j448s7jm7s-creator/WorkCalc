@@ -46,7 +46,6 @@ test("rejects bounds violations, bad topology, inconsistent defaults and conflic
     c => { c.linkedInputs[0].offsets.front = 0; },
     c => { c.linkedInputs[0].offsets.unknown = 0; },
     c => { c.parameters[1].default = 113; },
-    c => { c.parameters[1].locked = true; },
     c => { c.parameters[1].choices = [114]; },
   ]) {
     const copy = model();
@@ -60,26 +59,26 @@ test("rejects bounds violations, bad topology, inconsistent defaults and conflic
   assert.deepEqual(values(withCalculatorValues(decimal, new Map([["side", 0.3]]))), [0.2, 0.3, 0.4]);
 });
 
-test("IndexedDB persists the group atomically, enforces locks and restores the ZIP", async () => {
+test("IndexedDB persists the group atomically, preserves legacy flags and restores the ZIP", async () => {
   globalThis.indexedDB = new IndexedDBFixture();
   let db = await openLibrary();
-  const [id] = await saveCalculators(db, [model()]);
+  const legacy = model();
+  legacy.parameters[1].locked = true;
+  const [id] = await saveCalculators(db, [legacy]);
   await updateCalculatorValues(db, id, new Map([["total", 250.5]]));
-  await updateCalculatorValues(db, id, new Map(), new Map([["side", true]]));
   await updateCalculatorValues(db, id, new Map([["front", 300]]));
   db.close();
   db = await openLibrary();
   let definition = (await readCalculator(db, id)).definition;
-  assert.deepEqual(values(definition), [214.5, 228.5, 250.5]);
-  assert.ok(definition.parameters.every(field => field.locked));
+  assert.deepEqual(values(definition), [300, 314, 336]);
+  assert.deepEqual(definition.parameters.map(field => field.locked), [undefined, true, undefined]);
   const snapshot = await readLibrarySnapshot(db);
   const zip = await exportBackup(snapshot, "2026-12-11T12:00:00.000Z");
   const inspected = await inspectBackup(zip);
   assert.equal(inspected.manifest.version, 3);
   await replaceLibrary(db, await unpackBackup(zip, inspected), snapshot.revision);
   assert.deepEqual((await readCalculator(db, id)).definition, definition);
-  await updateCalculatorValues(db, id, new Map(), new Map([["total", false]]));
   definition = await updateCalculatorValues(db, id, new Map([["side", 300]]));
   assert.deepEqual(values(definition), [286, 300, 322]);
-  assert.ok(definition.parameters.every(field => !field.locked));
+  assert.deepEqual(definition.parameters.map(field => field.locked), [undefined, true, undefined]);
 });

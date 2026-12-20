@@ -62,17 +62,18 @@ test("rejects invalid activation, unknown offsets and transitive linked dependen
   }
 });
 
-test("locked groups still follow external drivers; the last active thickness survives IndexedDB and ZIP", async () => {
+test("legacy lock flags allow group edits; the last active thickness survives IndexedDB and ZIP", async () => {
   globalThis.indexedDB = new IndexedDBFixture();
   let db = await openLibrary();
-  const [id] = await saveCalculators(db, [fixture()]);
+  const legacy = fixture();
+  legacy.parameters.find(field => field.id === "side").locked = true;
+  const [id] = await saveCalculators(db, [legacy]);
   await updateCalculatorValues(db,id,new Map([["bottomType",1],["groove",4.5]]));
-  await updateCalculatorValues(db,id,new Map(),new Map([["side",true]]));
   await updateCalculatorValues(db,id,new Map([["bottomType",0],["side",200],["groove",8]]));
   db.close();
   db = await openLibrary();
   const stored = (await readCalculator(db,id)).definition;
-  assert.deepEqual(heights(stored),[100,113]);
+  assert.deepEqual(heights(stored),[187,200]);
   assert.equal(value(stored,"groove"),4.5);
   const snapshot = await readLibrarySnapshot(db);
   const zip = await exportBackup(snapshot, "2026-12-12T12:00:00.000Z");
@@ -80,6 +81,6 @@ test("locked groups still follow external drivers; the last active thickness sur
   await replaceLibrary(db,restored,snapshot.revision);
   assert.deepEqual((await readCalculator(db,id)).definition, stored);
   const active = await updateCalculatorValues(db,id,new Map([["bottomType",1]]));
-  assert.deepEqual(heights(active),[100,117.5]);
+  assert.deepEqual(heights(active),[187,204.5]);
   assert.ok(active.parameters.find(field => field.id === "side").locked);
 });

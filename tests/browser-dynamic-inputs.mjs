@@ -8,7 +8,7 @@ const engine = process.env.WORKCALC_BROWSER || "chromium";
 const { [engine]: browserType } = require(process.env.SHOPDRAW_PLAYWRIGHT || "playwright");
 const fixture = new URL("../public/formats/tandem-example.json", import.meta.url);
 
-test("TANDEM mode and linked heights update, lock, restore and export on mobile", async () => {
+test("TANDEM mode and linked heights update, deactivate, restore and export on mobile", async () => {
   const browser = await browserType.launch(engine === "chromium" ? { executablePath: process.env.SHOPDRAW_CHROMIUM } : {});
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
@@ -51,9 +51,6 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
     assert.equal(await front.inputValue(), "132,5");
     await front.fill("120");
     assert.equal(await side.inputValue(), "137,5");
-    await arranged.getByRole("button", { name: /^Заключи Височина на странична/ }).click();
-    await dialog.getByText("Полето е заключено.", { exact: true }).waitFor();
-    assert.equal(await side.getAttribute("readonly"), "");
     await choose("0");
     assert.equal(await side.inputValue(), "133");
     assert.equal(await groove.inputValue(), "–");
@@ -65,7 +62,7 @@ test("TANDEM mode and linked heights update, lock, restore and export on mobile"
     await choose("1");
     assert.equal(await groove.inputValue(), "4,5");
     assert.equal(await side.inputValue(), "137,5");
-    assert.equal(await side.getAttribute("readonly"), "");
+    assert.ok(await side.isEditable());
     await arranged.getByText("Дължина на дъното: 488 мм", { exact: true }).waitFor();
     await dialog.getByLabel("Още действия", { exact: true }).click();
     const download = page.waitForEvent("download");

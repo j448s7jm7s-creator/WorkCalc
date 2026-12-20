@@ -49,7 +49,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await other.goto(url);
     await other.waitForFunction(() => !!navigator.serviceWorker.controller);
     let next;
-    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.1.0', '2.5.3'].includes(oldVersion)) {
+    if (['1.0.3', '1.0.4', '1.0.5', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.1.0', '2.5.3', '2.6.0'].includes(oldVersion)) {
       await page.getByText(`Версия ${oldVersion}`, {exact:true}).click();
       await page.getByRole('button', {name:'Провери за обновяване'}).click();
       await page.getByText('Налична е нова версия.', {exact:true}).waitFor();
@@ -59,6 +59,19 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       await other.close();
       await page.getByRole('button',{name:'Обнови',exact:true}).click();
       next = page;
+      if (oldVersion === '2.6.0') {
+        const deferred = await page.waitForFunction(version => {
+          if (document.querySelector('#app-version')?.textContent === version) return 'updated';
+          if (document.querySelector('#update-status')?.textContent?.startsWith('Обновяването изчаква')) return 'waiting';
+          return false;
+        }, newVersion);
+        if (await deferred.jsonValue() === 'waiting') {
+          await page.close();
+          next = await context.newPage();
+          await next.goto(url);
+          console.log('The waiting update activated after all WorkCalc tabs were closed and reopened.');
+        }
+      }
     } else {
       await page.evaluate(async () => { const r=await navigator.serviceWorker.getRegistration(); await r.update(); });
       await page.getByText('Налична е нова версия.',{exact:false}).waitFor();

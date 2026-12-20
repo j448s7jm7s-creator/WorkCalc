@@ -17,7 +17,7 @@ const model = {
   name: "Ясен офлайн монтаж",
   parameters: [
     { id: "system", label: "Система", default: 1, choices: [1, 2, 3, 4], choiceLabels: ["MERIVOBOX", "TANDEMBOX", "LEGRABOX", "MOVENTO"] },
-    { id: "length", label: "Дължина", default: 200, choices: [200, 300, 400, 500, 600] },
+    { id: "length", label: "Дължина", default: 200, locked: true, choices: [200, 300, 400, 500, 600] },
     { id: "extra", label: "Допълнителен избор", default: 10, choices: [10, 20, 30, 40, 50], choiceRules: {
       dependsOn: ["system"], rows: [{ when: [1], choices: [10, 20] }, { when: [2], choices: [10, 20, 30, 40, 50] },
         { when: [3], choices: [10] }, { when: [4], choices: [20, 30] }],
@@ -31,6 +31,7 @@ const model = {
     { kind: "input", ref: "system" }, { kind: "input", ref: "length" }, { kind: "input", ref: "extra" },
     { kind: "input", ref: "distance", when }, { kind: "result", ref: "height", when },
     { kind: "text", text: "Монтажна справка", style: { color: "green" }, when },
+    { kind: "text", text: "Допустима широчина: 150–250 мм", style: { color: "red" } },
     { kind: "pdf", name: "Blum – монтаж.pdf", data: `data:application/pdf;base64,${pdf.toString("base64")}`, when },
     { kind: "table", headers: ["Широчина"], rows: [["150–250 мм"]] },
   ],
@@ -103,7 +104,8 @@ test("full-screen calculator restores folder and scroll, switches controls, open
     assert.equal(await calculator.evaluate(element => element.tagName), "SECTION");
     assert.equal(await calculator.getByRole("radio", { name: "MERIVOBOX" }).getAttribute("aria-checked"), "true");
     assert.equal(await calculator.getByRole("radiogroup", { name: "Допълнителен избор" }).getByRole("radio").count(), 2);
-    await calculator.getByRole("combobox", { name: "Дължина" }).waitFor();
+    assert.ok(await calculator.getByRole("combobox", { name: "Дължина" }).isEnabled());
+    assert.equal(await calculator.locator("p[data-style-color=red]").innerText(), "Допустима широчина: 150–250 мм");
     await calculator.getByRole("radio", { name: "TANDEMBOX" }).click();
     await calculator.getByRole("combobox", { name: "Допълнителен избор" }).waitFor();
     assert.equal(await calculator.getByRole("combobox", { name: "Допълнителен избор" }).inputValue(), "10");

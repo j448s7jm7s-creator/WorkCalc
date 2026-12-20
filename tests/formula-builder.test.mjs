@@ -149,22 +149,20 @@ test("legacy formulas without outputs show numbered results and existing hidden 
   assert.equal(resultClipboardText(saved.name, calculatorResultLines(saved)), "Два разкроя\nРезултат 1: 489");
 });
 
-test("number locks round-trip in exported calculators and backups and protect only their own field", async () => {
+test("legacy lock flags round-trip in JSON and backup while values remain editable", async () => {
   const { readLibrarySnapshot } = await import("../dist/backup-storage.js");
   const { exportBackup, inspectBackup, unpackBackup } = await import("../dist/backup-format.js");
   globalThis.indexedDB = new IndexedDBFixture();
   const db = await openLibrary();
-  const [id] = await saveCalculators(db, [base]);
-  await updateCalculatorValues(db, id, new Map(), new Map([["ceiling", true], ["gap", true]]));
+  const legacy = structuredClone(base);
+  legacy.parameters[0].locked = legacy.constants[0].locked = true;
+  const [id] = await saveCalculators(db, [legacy]);
   const stored = await updateCalculatorValues(db, id, new Map([["ceiling", 30], ["gap", 1], ["plate", 3]]));
-  assert.deepEqual(calculate(stored, new Map()), [18]);
+  assert.deepEqual(calculate(stored, new Map()), [32]);
   assert.equal(stored.parameters[0].locked, true);
   assert.equal(stored.constants[0].locked, true);
   assert.deepEqual(decodeCalculators(encodeCalculators([stored])), [stored]);
   const backup = await exportBackup(await readLibrarySnapshot(db), new Date().toISOString());
   const restored = await unpackBackup(backup, await inspectBackup(backup));
   assert.deepEqual(restored.calculators[0].definition, stored);
-  const unlocked = await updateCalculatorValues(db, id, new Map([["ceiling", 30]]), new Map([["ceiling", false]]));
-  assert.equal(unlocked.parameters[0].locked, undefined);
-  assert.deepEqual(calculate(unlocked, new Map()), [30]);
 });

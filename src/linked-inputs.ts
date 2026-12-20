@@ -57,12 +57,11 @@ export function validateLinkedInputs(model: Calculator): void {
       !Object.values(group.offsets).every(validOffset)) {
       invalid("linkedInputs", "невалидна основа или отмествания");
     }
-    const base = available.get(group.base);
-    if (!base) invalid("linkedInputs", "непозната основа");
+    if (!available.has(group.base)) invalid("linkedInputs", "непозната основа");
     for (const id of linkedFields(group)) {
       const field = available.get(id);
-      if (!field || field.choices || (field.locked === true) !== (base.locked === true)) {
-        invalid("linkedInputs", "полето е непознато, повторено, с меню или с различен катинар");
+      if (!field || field.choices) {
+        invalid("linkedInputs", "полето е непознато, повторено, или с меню");
       }
       available.delete(id);
     }

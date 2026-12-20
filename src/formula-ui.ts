@@ -5,7 +5,6 @@ import type { LinkedOffset } from "./linked-inputs.js";
 import { CalculatorError } from "./calculator-input.js";
 import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
-import { calculatorLock } from "./calculator-lock.js";
 import { CalculatorSession } from "./calculator-session.js";
 import { expressionText } from "./calculator-expression.js";
 import type { Calculator, Parameter } from "./calculator.js";
@@ -136,17 +135,6 @@ export function formulaEditor(
     return true;
   }
 
-  function changeLinkedLock(id: string, locked: boolean): boolean {
-    const group = linkedGroup(draft, id);
-    if (!group) return false;
-    for (const key of linkedFields(group)) {
-      if (locked) parameter(key)!.locked = true;
-      else delete parameter(key)!.locked;
-    }
-    render();
-    return true;
-  }
-
   function renderLinkedGroups(): void {
     linkControls.replaceChildren();
     for (const group of draft.linkedInputs ?? []) {
@@ -199,12 +187,10 @@ export function formulaEditor(
         const values = linkedValues(model, group, main.id, main.default);
         validateLinkedInputs({ ...model, linkedInputs: [...model.linkedInputs ?? [], group],
           parameters: model.parameters.map(field => values.has(field.id)
-            ? { ...field, default: values.get(field.id)!, locked: main.locked === true } : field) });
+            ? { ...field, default: values.get(field.id)! } : field) });
         for (const [id, value] of values) {
           const field = parameter(id)!;
           field.default = value;
-          if (main.locked) field.locked = true;
-          else delete field.locked;
           typed.delete(id);
         }
         (draft.linkedInputs ??= []).push(group);
@@ -296,12 +282,6 @@ export function formulaEditor(
         session.setInput(field.id, value);
         updateResults();
       };
-      const lock = calculatorLock(number, caption, field.locked === true, locked => {
-        if (changeLinkedLock(field.id, locked)) return;
-        if (locked) field.locked = true;
-        else delete field.locked;
-        lock.set(locked);
-      });
       const remove = button("×", () => {
         try {
           if (linkedGroup(draft, field.id)) throw new CalculatorError("Първо разкачете полетата от групата.");
@@ -312,13 +292,15 @@ export function formulaEditor(
           render();
         } catch (error) { report(error); }
       }, `Премахни поле · ${caption}`);
-      row.append(label, number, lock.button, remove);
+      row.append(label, number, remove);
       if ("label" in field) {
         showStyle(label, field.style);
+        showStyle(number, { size: field.style?.size });
         row.append(styleEditor("Форматиране на полето", field.style, style => {
           if (style) field.style = style;
           else delete field.style;
           showStyle(label, style);
+          showStyle(number, { size: style?.size });
         }));
       }
       otherRows.append(row);
@@ -473,29 +455,15 @@ export function formulaEditor(
                 if (id) { session.setInput(id, value); updateResults(); }
                 else refreshStructure();
               };
-              const lock = calculatorLock(number, `число ${tokenIndex + 1}`, (field ?? constant)?.locked === true, locked => {
-                if (id && changeLinkedLock(id, locked)) return;
-                const current = parameter(id) ?? draft.constants.find(item => item.id === id);
-                if (current) {
-                  if (locked) current.locked = true;
-                  else delete current.locked;
-                } else {
-                  const value = parseDecimal(number.value);
-                  if (!Number.isFinite(value)) return;
-                  const newId = freshFormulaId("field");
-                  draft.parameters.push({ id: newId, label: "Число", default: value, locked });
-                  added.add(newId);
-                  row.tokens[tokenIndex] = ref(newId);
-                }
-                render();
-              });
-              line.append(explanation, number, lock.button, remove);
+              line.append(explanation, number, remove);
               if (field) {
                 showStyle(explanation, field.style);
+                showStyle(number, { size: field.style?.size });
                 line.append(styleEditor("Форматиране на полето", field.style, style => {
                   if (style) field.style = style;
                   else delete field.style;
                   root.querySelectorAll<HTMLInputElement>(`[data-field-label="${field.id}"]`).forEach(control => showStyle(control, style));
+                  root.querySelectorAll<HTMLInputElement>(`[data-field-value="${field.id}"]`).forEach(control => showStyle(control, { size: style?.size }));
                 }));
               }
               if (focus === tokenIndex) queueMicrotask(() => number.focus());
