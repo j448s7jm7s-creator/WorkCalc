@@ -246,11 +246,14 @@ export function validateCalculator(value: unknown): Calculator {
       if (!Number.isInteger(digits) || digits < 0 || digits > 8) invalid(key, "decimals трябва да е цяло число от 0 до 8");
     }
   }
-  const calculator = value as Calculator;
+  let calculator = value as Calculator;
   validateChoiceRules(calculator);
   validateInputActivation(calculator);
   validateLinkedInputs(calculator);
-  if (Object.hasOwn(shape, "layout")) validateLayout(shape.layout, calculator, message => invalid("layout", message));
+  if (Object.hasOwn(shape, "layout")) {
+    const layout = validateLayout(shape.layout, calculator, message => invalid("layout", message));
+    if (layout !== calculator.layout) calculator = { ...calculator, layout };
+  }
   // A numeric value can be stored even when a formula is outside its domain.
   // Reject calculation errors that cannot depend on an editable value.
   const inputs = new Set([...calculator.parameters, ...calculator.constants].map(({ id }) => id));
@@ -323,11 +326,12 @@ export async function readCalculatorFiles(files: File[]): Promise<Calculator[]> 
 
 export function encodeCalculators(calculators: Calculator[]): string {
   array(calculators, "calculators", 1, MAX_BATCH);
-  const envelope = { format: "shopdraw-calculators", version: 1, calculators };
-  for (const calculator of calculators) {
-    validateCalculator(calculator);
+  const definitions = calculators.map(source => {
+    const calculator = validateCalculator(source);
     if (assetReferences(calculator).size) invalid("JSON", "липсват вградени файлове");
-  }
+    return calculator;
+  });
+  const envelope = { format: "shopdraw-calculators", version: 1, calculators: definitions };
   return JSON.stringify(envelope, null, 2) + "\n";
 }
 

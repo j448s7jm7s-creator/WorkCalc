@@ -1,0 +1,1002 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "CABLOXX — демонстрация на технически чертеж",
+      "description": "Само тестови размери. Без каталожни монтажни формули на Blum.",
+      "parameters": [
+        {
+          "id": "cabinet",
+          "label": "Светла височина на корпуса",
+          "default": 720,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "count",
+          "label": "Брой чекмеджета",
+          "default": 3,
+          "choices": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        {
+          "id": "top",
+          "label": "Горно монтажно пространство",
+          "default": 48,
+          "min": 0,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "gap",
+          "label": "Междинен монтажен луфт",
+          "default": 9,
+          "min": 0,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "h1",
+          "label": "Височина на чекмедже 1",
+          "default": 125,
+          "min": 1,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "h2",
+          "label": "Височина на чекмедже 2",
+          "default": 161,
+          "min": 1,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "h3",
+          "label": "Височина на чекмедже 3",
+          "default": 205,
+          "min": 1,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "h4",
+          "label": "Височина на чекмедже 4",
+          "default": 127,
+          "min": 1,
+          "max": 2000,
+          "unit": "мм"
+        },
+        {
+          "id": "h5",
+          "label": "Височина на чекмедже 5",
+          "default": 162,
+          "min": 1,
+          "max": 2000,
+          "unit": "мм"
+        }
+      ],
+      "constants": [],
+      "tables": [],
+      "formulas": [
+        {
+          "id": "selected1",
+          "expression": {
+            "if": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "count"
+                  },
+                  1
+                ]
+              },
+              {
+                "ref": "h1"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "selected2",
+          "expression": {
+            "if": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "count"
+                  },
+                  2
+                ]
+              },
+              {
+                "ref": "h2"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "selected3",
+          "expression": {
+            "if": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "count"
+                  },
+                  3
+                ]
+              },
+              {
+                "ref": "h3"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "selected4",
+          "expression": {
+            "if": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "count"
+                  },
+                  4
+                ]
+              },
+              {
+                "ref": "h4"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "selected5",
+          "expression": {
+            "if": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "count"
+                  },
+                  5
+                ]
+              },
+              {
+                "ref": "h5"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "used",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "top"
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "op": "add",
+                        "args": [
+                          {
+                            "op": "add",
+                            "args": [
+                              {
+                                "op": "add",
+                                "args": [
+                                  {
+                                    "ref": "selected1"
+                                  },
+                                  {
+                                    "ref": "selected2"
+                                  }
+                                ]
+                              },
+                              {
+                                "ref": "selected3"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "selected4"
+                          }
+                        ]
+                      },
+                      {
+                        "ref": "selected5"
+                      }
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "sub",
+                        "args": [
+                          {
+                            "ref": "count"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "free",
+          "expression": {
+            "op": "max",
+            "args": [
+              0,
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "cabinet"
+                  },
+                  {
+                    "ref": "used"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "short",
+          "expression": {
+            "op": "max",
+            "args": [
+              0,
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "used"
+                  },
+                  {
+                    "ref": "cabinet"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "hasFree",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "free"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "hasShort",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "short"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "rail",
+          "expression": {
+            "op": "max",
+            "args": [
+              {
+                "ref": "cabinet"
+              },
+              {
+                "ref": "used"
+              }
+            ]
+          }
+        },
+        {
+          "id": "viewHeight",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "rail"
+              },
+              80
+            ]
+          }
+        },
+        {
+          "id": "freeLabel",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "used"
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "free"
+                  },
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "shortLabel",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "cabinet"
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "short"
+                  },
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "topLabel",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "top"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "center1",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "h1"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "center2",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "h2"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "center3",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "h3"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "center4",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "h4"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "center5",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "h5"
+              },
+              2
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "occupied",
+          "ref": "used",
+          "label": "Заета височина",
+          "unit": "мм"
+        },
+        {
+          "id": "remaining",
+          "ref": "free",
+          "label": "Свободна височина",
+          "unit": "мм"
+        },
+        {
+          "id": "deficit",
+          "ref": "short",
+          "label": "Недостиг",
+          "unit": "мм"
+        }
+      ],
+      "layout": [
+        {
+          "kind": "section",
+          "text": "Условни демонстрационни размери"
+        },
+        {
+          "kind": "text",
+          "text": "Размерите, шината и куплунгите са условни. Този калкулатор не задава монтажни размери или приспадания на Blum."
+        },
+        {
+          "kind": "input",
+          "ref": "cabinet"
+        },
+        {
+          "kind": "input",
+          "ref": "count"
+        },
+        {
+          "kind": "input",
+          "ref": "top"
+        },
+        {
+          "kind": "input",
+          "ref": "gap"
+        },
+        {
+          "kind": "input",
+          "ref": "h1"
+        },
+        {
+          "kind": "input",
+          "ref": "h2"
+        },
+        {
+          "kind": "input",
+          "ref": "h3"
+        },
+        {
+          "kind": "input",
+          "ref": "h4"
+        },
+        {
+          "kind": "input",
+          "ref": "h5"
+        },
+        {
+          "kind": "diagram",
+          "title": "Шкаф с чекмеджета",
+          "description": "Червено — горна мъртва зона или недостиг. Оранжево — шина и куплунги. Зелено — свободна височина.",
+          "viewBox": {
+            "x": -72,
+            "y": -26,
+            "width": 470,
+            "height": {
+              "ref": "viewHeight"
+            }
+          },
+          "elements": [
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": 0,
+              "width": 300,
+              "height": {
+                "ref": "cabinet"
+              },
+              "fill": "surface",
+              "strokeWidth": 2
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": 0,
+              "width": 298,
+              "height": {
+                "ref": "top"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "hatch": true,
+              "opacity": 0.28
+            },
+            {
+              "kind": "text",
+              "x": 140,
+              "y": {
+                "ref": "topLabel"
+              },
+              "text": "Горна мъртва зона",
+              "fill": "red"
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": {
+                "ref": "used"
+              },
+              "width": 298,
+              "height": {
+                "ref": "free"
+              },
+              "fill": "green",
+              "stroke": "green",
+              "hatch": false,
+              "opacity": 0.27,
+              "when": {
+                "ref": "hasFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": {
+                "ref": "cabinet"
+              },
+              "width": 298,
+              "height": {
+                "ref": "short"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "hatch": true,
+              "opacity": 0.27,
+              "when": {
+                "ref": "hasShort",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "stack",
+              "axis": "y",
+              "x": 18,
+              "y": {
+                "ref": "top"
+              },
+              "gap": {
+                "ref": "gap"
+              },
+              "count": {
+                "ref": "count"
+              },
+              "items": [
+                {
+                  "size": {
+                    "ref": "h1"
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "h1"
+                      },
+                      "radius": 3,
+                      "fill": "#d9e8ed",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "center1"
+                      },
+                      "text": "Чекмедже 1",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "h1"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "h1"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "center1"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "h2"
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "h2"
+                      },
+                      "radius": 3,
+                      "fill": "#e9dfc5",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "center2"
+                      },
+                      "text": "Чекмедже 2",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "h2"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "h2"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "center2"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "h3"
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "h3"
+                      },
+                      "radius": 3,
+                      "fill": "#d8e6ce",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "center3"
+                      },
+                      "text": "Чекмедже 3",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "h3"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "h3"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "center3"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "h4"
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "h4"
+                      },
+                      "radius": 3,
+                      "fill": "#e6d9e9",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "center4"
+                      },
+                      "text": "Чекмедже 4",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "h4"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "h4"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "center4"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "h5"
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "h5"
+                      },
+                      "radius": 3,
+                      "fill": "#d9dfed",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "center5"
+                      },
+                      "text": "Чекмедже 5",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "h5"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "h5"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "center5"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "rect",
+              "x": 282,
+              "y": 0,
+              "width": 7,
+              "height": {
+                "ref": "rail"
+              },
+              "fill": "orange",
+              "stroke": "orange",
+              "opacity": 0.8
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                0,
+                0
+              ],
+              "to": [
+                0,
+                {
+                  "ref": "cabinet"
+                }
+              ],
+              "offset": -34,
+              "value": {
+                "ref": "cabinet"
+              }
+            },
+            {
+              "kind": "text",
+              "x": 145,
+              "y": {
+                "ref": "freeLabel"
+              },
+              "text": {
+                "value": {
+                  "ref": "free"
+                },
+                "prefix": "Свободни ",
+                "suffix": " мм"
+              },
+              "fill": "green",
+              "when": {
+                "ref": "hasFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "text",
+              "x": 145,
+              "y": {
+                "ref": "shortLabel"
+              },
+              "text": {
+                "value": {
+                  "ref": "short"
+                },
+                "prefix": "Недостиг ",
+                "suffix": " мм"
+              },
+              "fill": "red",
+              "when": {
+                "ref": "hasShort",
+                "equals": 1
+              }
+            }
+          ]
+        },
+        {
+          "kind": "result",
+          "ref": "occupied"
+        },
+        {
+          "kind": "result",
+          "ref": "remaining"
+        },
+        {
+          "kind": "result",
+          "ref": "deficit"
+        }
+      ]
+    }
+  ]
+}

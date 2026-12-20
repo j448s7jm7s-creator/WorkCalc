@@ -1,0 +1,164 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "Демонстрационен чертеж за пробиване",
+      "parameters": [
+        {
+          "id": "pitch",
+          "label": "Стъпка на отворите",
+          "default": 40,
+          "min": 10,
+          "max": 90,
+          "unit": "мм"
+        }
+      ],
+      "constants": [
+        {
+          "id": "holeCount",
+          "value": 4
+        }
+      ],
+      "tables": [],
+      "formulas": [
+        {
+          "id": "span",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "pitch"
+              },
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "holeCount"
+                  },
+                  1
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "last",
+          "expression": {
+            "op": "add",
+            "args": [
+              30,
+              {
+                "ref": "span"
+              }
+            ]
+          }
+        },
+        {
+          "id": "panel",
+          "expression": {
+            "op": "add",
+            "args": [
+              60,
+              {
+                "ref": "span"
+              }
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "spanResult",
+          "ref": "span",
+          "label": "Между крайните центрове",
+          "unit": "мм"
+        }
+      ],
+      "layout": [
+        {
+          "kind": "input",
+          "ref": "pitch"
+        },
+        {
+          "kind": "diagram",
+          "title": "Пробиване със зададена стъпка",
+          "elements": [
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": 0,
+              "width": {
+                "ref": "panel"
+              },
+              "height": 50,
+              "fill": "surface"
+            },
+            {
+              "kind": "line",
+              "from": [
+                0,
+                25
+              ],
+              "to": [
+                {
+                  "ref": "panel"
+                },
+                25
+              ],
+              "dashed": true,
+              "stroke": "muted"
+            },
+            {
+              "kind": "group",
+              "x": 30,
+              "y": 25,
+              "children": [
+                {
+                  "kind": "repeat",
+                  "count": {
+                    "ref": "holeCount"
+                  },
+                  "stepX": {
+                    "ref": "pitch"
+                  },
+                  "children": [
+                    {
+                      "kind": "hole",
+                      "x": 0,
+                      "y": 0,
+                      "radius": 3,
+                      "stroke": "blue"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "dimension",
+              "axis": "x",
+              "from": [
+                30,
+                25
+              ],
+              "to": [
+                {
+                  "ref": "last"
+                },
+                25
+              ],
+              "offset": 36,
+              "value": {
+                "ref": "spanResult"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "result",
+          "ref": "spanResult"
+        }
+      ]
+    }
+  ]
+}

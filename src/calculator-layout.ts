@@ -5,6 +5,8 @@ import { validateNote } from "./note-format.js";
 import type { Note } from "./note-format.js";
 import { imageIdPattern, isImageData, maxCalculatorPDFTotal, pdfDataSize } from "./calculator-images.js";
 import type { Calculator, CalculatorResult } from "./calculator.js";
+import { diagramLimits, diagramSources, validDiagram } from "./diagram-format.js";
+import type { Diagram } from "./diagram-format.js";
 
 type LayoutBlock =
   | { kind: "input" | "result" | "formula"; ref: string }
@@ -14,6 +16,7 @@ type LayoutBlock =
   | ({ kind: "link" } & ({ text: string; label?: never } | { label: string; text?: never }) &
     ({ href: string; url?: never } | { url: string; href?: never }))
   | { kind: "divider" }
+  | Diagram
   | ({ kind: "image"; alt: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }))
   | ({ kind: "pdf"; name: string } & ({ data: string; assetId?: never } | { assetId: string; data?: never }));
 export type LayoutCondition = { ref: string; equals: number };
@@ -76,7 +79,7 @@ function layoutText(value: unknown, limit: number, allowEmpty = false): value is
   return typeof value === "string" && (allowEmpty || !!value.trim()) && [...value].length <= limit;
 }
 
-export function validateLayout(value: unknown, calculator: Calculator, fail: (message: string) => never): void {
+export function validateLayout(value: unknown, calculator: Calculator, fail: (message: string) => never): LayoutItem[] {
   if (!Array.isArray(value)) fail("очаква се списък");
   const references = new Set([
     ...[...calculator.parameters, ...calculator.constants].map(({ id }) => `input:${id}`),
@@ -85,11 +88,25 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
   ]);
   const conditionInputs = new Map(calculator.parameters.map(parameter => [parameter.id, parameter]));
   const assetKinds = new Map<string, string>();
+  const graphicsSources = diagramSources(calculator);
+  let diagrams = 0;
+  let layout: (LayoutItem | undefined)[] | undefined;
+  const diagramNotices = new Map<number, LayoutItem>();
   let pdfBytes = 0;
   let bytes = 0;
   const encoder = new TextEncoder();
   for (const [index, raw] of value.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("невалиден елемент");
+    if (raw.kind === "diagram") {
+      if (++diagrams > diagramLimits.diagrams || !validDiagram(raw, graphicsSources)) {
+        const cleaned = layout ??= value.slice();
+        cleaned[index] = undefined;
+        if (diagrams <= diagramLimits.diagrams + 1) diagramNotices.set(index, {
+          kind: "text", text: `Чертежът на позиция ${index + 1} е пропуснат поради невалидни данни или надхвърлен лимит.`,
+        });
+      }
+      continue;
+    }
     const { when, ...item } = raw;
     if (Object.hasOwn(raw, "when")) {
       const field = when && conditionInputs.get(when.ref);
@@ -164,4 +181,13 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
     bytes += encoder.encode(JSON.stringify(sizeMetadata)).length + 1;
     if (bytes > layoutLimit) fail("подредбата надхвърля 512 KiB");
   }
+  if (!layout) return value;
+  for (const [index, notice] of diagramNotices) {
+    const size = encoder.encode(JSON.stringify(notice)).length + 1;
+    if (bytes + size <= layoutLimit) {
+      layout[index] = notice;
+      bytes += size;
+    }
+  }
+  return layout.filter(item => item !== undefined);
 }

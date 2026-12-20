@@ -11,6 +11,7 @@ const dist = new URL(isolated ? "dist-preview/" : "dist/", root);
 const { version } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 const publicAssets = [
   "index.html", "styles.css", "manifest.webmanifest", "icons", "pdfjs", "formats/calculator-v1.schema.json", "formats/tandembox-example.json", "formats/movento-example.json", "formats/tandem-example.json", "formats/movento-linked-inputs-example.json",
+  "formats/cabloxx-diagram.example.json", "formats/drill-diagram.example.json",
 ];
 
 await rm(dist, { recursive: true, force: true });

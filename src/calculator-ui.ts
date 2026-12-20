@@ -24,6 +24,8 @@ import type { Calculator } from "./calculator.js";
 import { listCalculators, readCalculator, readCalculatorAssets, saveCalculators, updateCalculatorValues } from "./storage.js";
 import type { SavedCalculator } from "./storage.js";
 import { formulaEditor } from "./formula-ui.js";
+import { diagramSources } from "./diagram-format.js";
+import { diagramView } from "./diagram-ui.js";
 
 type LibraryPosition = { folder: string | null; scroll: number; query: string; tags: string[] };
 type CalculatorHistory = { workcalcCalculator: true; position: LibraryPosition; id?: string };
@@ -87,6 +89,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
   let fileImport: { destination: Destination; back: () => void } | undefined;
   let busy = false;
   let activeWrites: CalculatorWrites | undefined;
+  let activeDiagrams: ReturnType<typeof diagramView>[] = [];
   let currentRoute: CalculatorHistory | undefined;
   let transition = 0;
   let afterClose: (() => void) | undefined;
@@ -206,6 +209,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
 
   function reset(heading = "Калкулатори"): void {
     cancelReveal();
+    disposeDiagrams();
     header.querySelector(".back-button")?.remove();
     title.textContent = heading;
     activeWrites = undefined;
@@ -214,6 +218,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     actions.replaceChildren();
     status.textContent = "";
     dialog.scrollTop = 0;
+  }
+  function disposeDiagrams(): void {
+    for (const diagram of activeDiagrams) diagram.dispose();
+    activeDiagrams = [];
   }
   function report(error: unknown): void {
     status.textContent = error instanceof CalculatorError ? error.message :
@@ -503,10 +511,22 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     error.setAttribute("role", "status");
     error.hidden = true;
     const conditions: { element: HTMLElement; ref: string; equals: number }[] = [];
+    const diagrams: ReturnType<typeof diagramView>[] = [];
+    const sources = diagramSources(definition);
+    const calculationIds = new Set([...inputs, ...definition.formulas].map(({ id }) => id));
+    const resultRefs = new Map(definition.results.map(({ id, ref }) => [id, ref]));
     const hiddenInputConditions = new Map(items.flatMap(item => item.kind === "input" && item.when ? [[item.ref, item.when] as const] : []));
     form.classList.add("calculator-arranged");
     for (const item of items) {
-      if (item.kind === "input") {
+      if (item.kind === "diagram") {
+        const view = diagramView(item, sources, key => {
+          const outcome = session.outcome(calculationIds.has(key) ? key : resultRefs.get(key) ?? key);
+          return "value" in outcome ? outcome.value : NaN;
+        });
+        diagrams.push(view);
+        form.append(view.element);
+        continue;
+      } else if (item.kind === "input") {
         form.append(fieldElements.get(item.ref)!);
       } else if (item.kind === "result") {
         const result = document.createElement("p");
@@ -588,6 +608,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       }
       for (const { element, ref, equals } of conditions) element.hidden = values.get(ref) !== equals;
       const { display, unavailable } = calculatorResultState(definition, values, session);
+      for (const diagram of diagrams) diagram.refresh();
       const numberFormat = new Intl.NumberFormat("bg", { maximumSignificantDigits: 12 });
       function format(key: string): string {
         const outcome = session.outcome(key);
@@ -620,6 +641,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       error.textContent = message ?? "";
     }
     form.onsubmit = event => { event.preventDefault(); evaluate(); };
+    activeDiagrams.push(...diagrams);
     refreshChoices();
     evaluate();
     return form;
@@ -790,7 +812,10 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       label.textContent = "Калкулатор за тестване";
       const select = document.createElement("select");
       definitions.forEach(({ name }, index) => select.add(new Option(name, String(index))));
-      select.onchange = () => test.replaceChildren(testForm(definitions[Number(select.value)]));
+      select.onchange = () => {
+        disposeDiagrams();
+        test.replaceChildren(testForm(definitions[Number(select.value)]));
+      };
       label.append(select);
       content.append(label);
     }

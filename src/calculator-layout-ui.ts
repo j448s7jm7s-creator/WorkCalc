@@ -10,10 +10,12 @@ import { calculatorOutputs, safeLayoutLink } from "./calculator-layout.js";
 import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
+import { diagramSources, validDiagram } from "./diagram-format.js";
 
 const contentLabels = {
   section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", richText: "Форматиран текст",
-  table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", pdf: "PDF документ", resultHeading: "Заглавие на резултати",
+  table: "Таблица", link: "Връзка", divider: "Разделител", image: "Изображение", pdf: "PDF документ",
+  diagram: "Технически чертеж", resultHeading: "Заглавие на резултати",
 } as const;
 
 function showImage(source: Blob | string, alt: string): void {
@@ -219,6 +221,8 @@ export function editCalculatorLayout(
   let pdfReplacement: Extract<LayoutItem, { kind: "pdf" }> | undefined;
   let replacement: Extract<LayoutItem, { kind: "image" }> | undefined;
   const tableDrafts = new WeakMap<LayoutItem, string>();
+  const diagramDrafts = new WeakMap<LayoutItem, string>();
+  const graphicsSources = diagramSources(definition);
   const noteDrafts = new WeakMap<LayoutItem, string>();
   const referenceOptions: { kind: "input" | "result" | "formula"; ref: string; control: HTMLButtonElement }[] = [];
 
@@ -269,6 +273,12 @@ export function editCalculatorLayout(
         const { headers, rows, caption } = item;
         const field = editorField("Таблица (JSON)", tableDrafts.get(item) ?? JSON.stringify({ headers, rows, caption }, null, 2),
           value => { tableDrafts.set(item, value); }, true);
+        field.dataset.control = "primary";
+        row.append(field);
+      } else if (item.kind === "diagram") {
+        const { kind: _kind, when: _when, ...data } = item;
+        const field = editorField("Описание на чертежа (JSON)", diagramDrafts.get(item) ?? JSON.stringify(data, null, 2),
+          value => { diagramDrafts.set(item, value); }, true);
         field.dataset.control = "primary";
         row.append(field);
       } else if (item.kind === "pdf") {
@@ -325,7 +335,7 @@ export function editCalculatorLayout(
         items.splice(index, 1);
         render(Math.min(index, items.length - 1));
       }, "×"));
-      if (definition.parameters.length) row.append(conditionEditor(item));
+      if (definition.parameters.length || (item.kind === "diagram" && graphicsSources.size)) row.append(conditionEditor(item));
       row.append(controls);
       list.append(row);
     }
@@ -345,6 +355,12 @@ export function editCalculatorLayout(
     field.setAttribute("aria-label", "Условие за показване");
     field.add(new Option("Винаги", ""));
     for (const parameter of definition.parameters) field.add(new Option(parameter.label, parameter.id));
+    if (item.kind === "diagram") {
+      for (const note of definition.constants) field.add(new Option(note.id, note.id));
+      for (const formula of definition.formulas) field.add(new Option(`Формула · ${formula.id}`, formula.id));
+      const inputs = new Set([...definition.parameters, ...definition.constants, ...definition.formulas].map(({ id }) => id));
+      for (const result of definition.results) if (!inputs.has(result.id)) field.add(new Option(result.label, result.id));
+    }
     field.value = item.when?.ref ?? "";
     const value = document.createElement("input");
     value.inputMode = "decimal";
@@ -355,7 +371,7 @@ export function editCalculatorLayout(
     const update = () => {
       const parameter = definition.parameters.find(row => row.id === field.value);
       choices.hidden = !parameter?.choices;
-      value.hidden = !parameter || !!parameter.choices;
+      value.hidden = !field.value || !!parameter?.choices;
       choices.replaceChildren(...(parameter?.choices ?? []).map((option, index) => new Option(
         (Array.isArray(parameter?.choiceLabels) ? parameter.choiceLabels[index] : parameter?.choiceLabels?.[String(option)]) ?? String(option),
         String(option),
@@ -365,6 +381,7 @@ export function editCalculatorLayout(
     field.onchange = () => {
       const parameter = definition.parameters.find(row => row.id === field.value);
       if (parameter) item.when = { ref: parameter.id, equals: parameter.default };
+      else if (field.value && item.kind === "diagram") item.when = { ref: field.value, equals: 1 };
       else delete item.when;
       value.value = item.when ? String(item.when.equals) : "";
       update();
@@ -399,6 +416,8 @@ export function editCalculatorLayout(
     button(contentLabels.table, () => addItem({ kind: "table", headers: ["Колона"], rows: [[""]] })),
     button(contentLabels.link, () => addItem({ kind: "link", text: "", href: "" })),
     button(contentLabels.divider, () => addItem({ kind: "divider" })),
+    button(contentLabels.diagram, () => addItem({ kind: "diagram", title: "Технически чертеж",
+      elements: [{ kind: "rect", x: 0, y: 0, width: 100, height: 75 }] })),
     button(contentLabels.image, () => {
       if (reading) return;
       replacement = undefined;
@@ -474,6 +493,16 @@ export function editCalculatorLayout(
     get items() {
       if (reading) throw new CalculatorError("Изчакайте обработката на файла.");
       return items.map(item => {
+        const drawing = diagramDrafts.get(item);
+        if (drawing !== undefined) {
+          try {
+            const data = JSON.parse(drawing);
+            if (!data || typeof data !== "object" || Array.isArray(data) || "kind" in data || "when" in data) throw new Error();
+            const diagram = { ...data, kind: "diagram", ...(item.when && { when: item.when }) };
+            if (validDiagram(diagram, graphicsSources)) return diagram;
+          } catch { /* Report the same validation message for syntax and content. */ }
+          throw new CalculatorError("Чертеж: проверете елементите, размерите и препратките в JSON.");
+        }
         const note = noteDrafts.get(item);
         if (note !== undefined) {
           try { return { kind: "richText", content: validateNote(JSON.parse(note)), ...(item.when && { when: item.when }) }; }

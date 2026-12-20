@@ -1132,6 +1132,9 @@
               "$ref": "#/$defs/layoutCondition"
             }
           }
+        },
+        {
+          "$ref": "#/$defs/diagramItem"
         }
       ]
     },
@@ -1229,6 +1232,807 @@
           "type": "number"
         }
       }
+    },
+    "diagramReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "diagramBinding": {
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        {
+          "$ref": "#/$defs/diagramReference"
+        }
+      ]
+    },
+    "diagramLength": {
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        {
+          "$ref": "#/$defs/diagramReference"
+        }
+      ]
+    },
+    "diagramPoint": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/diagramBinding"
+      }
+    },
+    "diagramCount": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 40
+        },
+        {
+          "$ref": "#/$defs/diagramReference"
+        }
+      ]
+    },
+    "diagramLabel": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 200
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "prefix": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "suffix": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            }
+          }
+        }
+      ]
+    },
+    "diagramColor": {
+      "oneOf": [
+        {
+          "enum": [
+            "ink",
+            "muted",
+            "surface",
+            "none",
+            "red",
+            "orange",
+            "green",
+            "blue",
+            "yellow",
+            "gray",
+            "black",
+            "white"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      ]
+    },
+    "diagramItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "title",
+        "elements"
+      ],
+      "properties": {
+        "kind": {
+          "const": "diagram"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "when": {
+          "$ref": "#/$defs/layoutCondition"
+        },
+        "viewBox": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "width",
+            "height"
+          ],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "width": {
+              "oneOf": [
+                {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                {
+                  "$ref": "#/$defs/diagramReference"
+                }
+              ]
+            },
+            "height": {
+              "oneOf": [
+                {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                {
+                  "$ref": "#/$defs/diagramReference"
+                }
+              ]
+            }
+          }
+        },
+        "elements": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/diagramNode"
+          }
+        }
+      }
+    },
+    "diagramNode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "kind": {
+              "const": "rect"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "width": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "height": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "radius": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "from",
+            "to"
+          ],
+          "properties": {
+            "kind": {
+              "const": "line"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "from": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "to": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "radius"
+          ],
+          "properties": {
+            "kind": {
+              "const": "circle"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "radius": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "rx",
+            "ry"
+          ],
+          "properties": {
+            "kind": {
+              "const": "ellipse"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "rx": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "ry": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "points"
+          ],
+          "properties": {
+            "kind": {
+              "const": "polygon"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "points": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/$defs/diagramPoint"
+              }
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "from",
+            "to"
+          ],
+          "properties": {
+            "kind": {
+              "const": "arrow"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "from": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "to": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "text"
+          ],
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "text": {
+              "$ref": "#/$defs/diagramLabel"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 11,
+              "maximum": 28
+            },
+            "align": {
+              "enum": [
+                "start",
+                "middle",
+                "end"
+              ]
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "axis",
+            "from",
+            "to",
+            "offset"
+          ],
+          "properties": {
+            "kind": {
+              "const": "dimension"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "from": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "to": {
+              "$ref": "#/$defs/diagramPoint"
+            },
+            "offset": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "value": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "unit": {
+              "type": "string",
+              "maxLength": 12
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "radius"
+          ],
+          "properties": {
+            "kind": {
+              "const": "hole"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "radius": {
+              "$ref": "#/$defs/diagramLength"
+            },
+            "stroke": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "fill": {
+              "$ref": "#/$defs/diagramColor"
+            },
+            "strokeWidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dashed": {
+              "type": "boolean"
+            },
+            "hatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "children"
+          ],
+          "properties": {
+            "kind": {
+              "const": "group"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/diagramNode"
+              }
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "rotate": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "mirrorX": {
+              "type": "boolean"
+            },
+            "mirrorY": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "count",
+            "children"
+          ],
+          "properties": {
+            "kind": {
+              "const": "repeat"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "count": {
+              "$ref": "#/$defs/diagramCount"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/diagramNode"
+              }
+            },
+            "stepX": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "stepY": {
+              "$ref": "#/$defs/diagramBinding"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "axis",
+            "items"
+          ],
+          "properties": {
+            "kind": {
+              "const": "stack"
+            },
+            "when": {
+              "$ref": "#/$defs/layoutCondition"
+            },
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 40,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "size",
+                  "children"
+                ],
+                "properties": {
+                  "size": {
+                    "$ref": "#/$defs/diagramLength"
+                  },
+                  "when": {
+                    "$ref": "#/$defs/layoutCondition"
+                  },
+                  "children": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "$ref": "#/$defs/diagramNode"
+                    }
+                  }
+                }
+              }
+            },
+            "x": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "y": {
+              "$ref": "#/$defs/diagramBinding"
+            },
+            "count": {
+              "$ref": "#/$defs/diagramCount"
+            },
+            "gap": {
+              "$ref": "#/$defs/diagramLength"
+            }
+          }
+        }
+      ]
     }
   }
 }
