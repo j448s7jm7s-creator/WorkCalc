@@ -120,6 +120,8 @@ test(`responsive calculator rows in ${engine}`, { timeout: 90000 }, async t => {
         const dropdown = rows.getByRole("combobox", { name: "Дебелина", exact: true });
         const segmented = rows.getByRole("radiogroup", { name: "Покритие", exact: true });
         const note = rows.getByText("Този текст се вижда при 18 мм.", { exact: true });
+        await dropdown.waitFor();
+        await segmented.waitFor();
         assert.equal(await dropdown.getByRole("option").count(), 3);
         assert.equal(await segmented.getByRole("radio").count(), 3);
         assert.equal(await note.isVisible(), false);

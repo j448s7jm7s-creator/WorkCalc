@@ -8,6 +8,10 @@ const engine = process.env.WORKCALC_BROWSER || 'chromium';
 const withFiles = engine !== 'webkit' || process.env.WORKCALC_WEBKIT_BLOBS === '1';
 const [baseline, release, oldVersion, newVersion] = process.argv.slice(2);
 assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ old-version new-version');
+const priorDiagram = oldVersion === '2.7.0' ? {
+  kind:'diagram',title:'Upgrade diagram',
+  elements:[{kind:'rect',x:0,y:0,width:{ref:'W'},height:20}],
+} : undefined;
 (async () => {
   let directory = baseline;
   let offlineAtOrigin = false;
@@ -29,7 +33,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     assert.equal(await page.evaluate(async () => (await (await fetch('./version.json')).json()).version),oldVersion);
     const legacyImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=";
-    const before = await page.evaluate(async ({ image, withFiles }) => {
+    const before = await page.evaluate(async ({ image, withFiles, priorDiagram }) => {
       const s=await import('./storage.js');
       const db=await s.openLibrary();
       await s.createFolder(db,null,'Upgrade folder');
@@ -39,9 +43,11 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
         await s.importPDFs(db,folder.id,[new File(['%PDF-1.7\nUpgrade PDF'],'Upgrade.pdf',{type:'application/pdf'})]);
         pdf=(await s.listEntries(db)).find(e=>e.kind==='pdf').id;
       }
+      const layout = [];
+      if (withFiles) layout.push({kind:'image',alt:'Схема',data:image});
+      if (priorDiagram) layout.push(priorDiagram);
       const definition = {name:'Upgrade calculator',parameters:[{id:'W',label:'Width',default:10}],constants:[],tables:[],
-        formulas:[],results:[{id:'output',ref:'W',label:'Output'}],
-        ...(withFiles ? {layout:[{kind:'image',alt:'Схема',data:image}]} : {})};
+        formulas:[],results:[{id:'output',ref:'W',label:'Output'}], ...(layout.length && {layout})};
       const [calc]=await s.saveCalculators(db,[definition],undefined,{parentId:folder.id,...(pdf ? {pdfId:pdf} : {})});
       await s.updateCalculatorValues(db,calc,new Map([['W',17.5]]));
       const note=await s.createNote(db,folder.id);
@@ -55,7 +61,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
       }
       db.close();
       return {calc,note,folder:folder.id,...(pdf ? {pdf} : {})};
-    }, { image: legacyImage, withFiles });
+    }, { image: legacyImage, withFiles, priorDiagram });
     directory = release;
     const other = await context.newPage();
     await other.goto(url);
@@ -85,10 +91,10 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
         }
       }
     } else {
-      if (oldVersion !== '2.6.1') {
+      if (oldVersion !== '2.6.1' && oldVersion !== '2.7.0') {
         await page.evaluate(async () => { const registration = await navigator.serviceWorker.getRegistration(); await registration.update(); });
       }
-      // The 2.6.1 migration must be detected during ordinary use, without a
+      // These migrations must be detected during ordinary use, without a
       // forced update, a new installation or a different browser data profile.
       await page.getByText('Налична е нова версия.',{exact:false}).waitFor();
       await page.close();
@@ -139,6 +145,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
         parents:entry.map(({ id, parentId }) => [id, parentId]),
         note:(await s.readNote(db,ids.note)).children[0].children[0],
         calc:record.definition.parameters[0].default,
+        diagram:record.definition.layout?.find(item=>item.kind==='diagram'),
         files,
       };
     },before);
@@ -147,7 +154,7 @@ assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ 
     assert.equal(new Map(after.parents).get(before.calc), before.folder);
     assert.equal(new Map(after.parents).get(before.note), before.folder);
     assert.deepEqual({...after,ids:[],parents:[]},{name:'shopdraw',version:8,ids:[],parents:[],
-      note:'Upgrade note',calc:17.5,files:withFiles ? {
+      note:'Upgrade note',calc:17.5,diagram:priorDiagram,files:withFiles ? {
         pdf:'%PDF-1.7\nUpgrade PDF',image:legacyImage.split(",")[1],links:[before.calc],
       } : undefined});
     if (engine === 'webkit') {
