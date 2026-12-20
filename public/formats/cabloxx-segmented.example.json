@@ -1,0 +1,1307 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "CABLOXX — сегментирани селектори",
+      "description": "Условни тестови размери. Опциите N, M, K и E демонстрират избор и не задават монтажни стойности на Blum.",
+      "parameters": [
+        {
+          "id": "cabinet",
+          "label": "Светла височина",
+          "default": 720,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "FAo",
+          "label": "Покриване FAo",
+          "default": 18,
+          "min": 0,
+          "max": 200,
+          "unit": "мм"
+        },
+        {
+          "id": "drawer1",
+          "label": "Чекмедже 1",
+          "default": 1,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "—",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "drawer2",
+          "label": "Чекмедже 2",
+          "default": 2,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "—",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "drawer3",
+          "label": "Чекмедже 3",
+          "default": 3,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "—",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "drawer4",
+          "label": "Чекмедже 4",
+          "default": 0,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "—",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "drawer5",
+          "label": "Чекмедже 5",
+          "default": 0,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "—",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "topSpace",
+          "label": "Горно монтажно пространство",
+          "default": 48,
+          "min": 0,
+          "max": 250,
+          "unit": "мм"
+        },
+        {
+          "id": "gap",
+          "label": "Междинен монтажен луфт",
+          "default": 9,
+          "min": 0,
+          "max": 150,
+          "unit": "мм"
+        }
+      ],
+      "constants": [],
+      "tables": [
+        {
+          "id": "demoHeight",
+          "rows": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              125
+            ],
+            [
+              2,
+              161
+            ],
+            [
+              3,
+              205
+            ],
+            [
+              4,
+              255
+            ]
+          ]
+        }
+      ],
+      "formulas": [
+        {
+          "id": "drawerH1",
+          "expression": {
+            "table": "demoHeight",
+            "key": {
+              "ref": "drawer1"
+            }
+          }
+        },
+        {
+          "id": "drawerH2",
+          "expression": {
+            "table": "demoHeight",
+            "key": {
+              "ref": "drawer2"
+            }
+          }
+        },
+        {
+          "id": "drawerH3",
+          "expression": {
+            "table": "demoHeight",
+            "key": {
+              "ref": "drawer3"
+            }
+          }
+        },
+        {
+          "id": "drawerH4",
+          "expression": {
+            "table": "demoHeight",
+            "key": {
+              "ref": "drawer4"
+            }
+          }
+        },
+        {
+          "id": "drawerH5",
+          "expression": {
+            "table": "demoHeight",
+            "key": {
+              "ref": "drawer5"
+            }
+          }
+        },
+        {
+          "id": "showDrawer1",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "drawer1"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showDrawer2",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "drawer2"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showDrawer3",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "drawer3"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showDrawer4",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "drawer4"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showDrawer5",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "drawer5"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "couplingY1",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "drawerH1"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "couplingY2",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "drawerH2"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "couplingY3",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "drawerH3"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "couplingY4",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "drawerH4"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "couplingY5",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "drawerH5"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "count",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "op": "add",
+                        "args": [
+                          {
+                            "ref": "showDrawer1"
+                          },
+                          {
+                            "ref": "showDrawer2"
+                          }
+                        ]
+                      },
+                      {
+                        "ref": "showDrawer3"
+                      }
+                    ]
+                  },
+                  {
+                    "ref": "showDrawer4"
+                  }
+                ]
+              },
+              {
+                "ref": "showDrawer5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "used",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "topSpace"
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "op": "add",
+                        "args": [
+                          {
+                            "op": "add",
+                            "args": [
+                              {
+                                "op": "add",
+                                "args": [
+                                  {
+                                    "ref": "drawerH1"
+                                  },
+                                  {
+                                    "ref": "drawerH2"
+                                  }
+                                ]
+                              },
+                              {
+                                "ref": "drawerH3"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "drawerH4"
+                          }
+                        ]
+                      },
+                      {
+                        "ref": "drawerH5"
+                      }
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "max",
+                        "args": [
+                          0,
+                          {
+                            "op": "sub",
+                            "args": [
+                              {
+                                "ref": "count"
+                              },
+                              1
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "free",
+          "expression": {
+            "op": "max",
+            "args": [
+              0,
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "cabinet"
+                  },
+                  {
+                    "ref": "used"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "short",
+          "expression": {
+            "op": "max",
+            "args": [
+              0,
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "used"
+                  },
+                  {
+                    "ref": "cabinet"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "showFree",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "free"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showShort",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "short"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "showFAo",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "FAo"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "negativeFAo",
+          "expression": {
+            "op": "sub",
+            "args": [
+              0,
+              {
+                "ref": "FAo"
+              }
+            ]
+          }
+        },
+        {
+          "id": "topLabel",
+          "expression": {
+            "op": "div",
+            "args": [
+              {
+                "ref": "topSpace"
+              },
+              2
+            ]
+          }
+        },
+        {
+          "id": "freeLabel",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "used"
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "free"
+                  },
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "shortLabel",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "cabinet"
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "short"
+                  },
+                  2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "rail",
+          "expression": {
+            "op": "max",
+            "args": [
+              {
+                "ref": "cabinet"
+              },
+              {
+                "ref": "used"
+              }
+            ]
+          }
+        },
+        {
+          "id": "viewY",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "negativeFAo"
+              },
+              55
+            ]
+          }
+        },
+        {
+          "id": "viewH",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "rail"
+              },
+              {
+                "op": "add",
+                "args": [
+                  85,
+                  {
+                    "ref": "FAo"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "occupied",
+          "ref": "used",
+          "label": "Заета височина",
+          "unit": "мм"
+        },
+        {
+          "id": "remaining",
+          "ref": "free",
+          "label": "Свободна височина",
+          "unit": "мм"
+        },
+        {
+          "id": "deficit",
+          "ref": "short",
+          "label": "Недостиг",
+          "unit": "мм"
+        }
+      ],
+      "layout": [
+        {
+          "kind": "row",
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "cabinet"
+              },
+              "weight": 2,
+              "minWidth": 140,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "FAo"
+              },
+              "weight": 1,
+              "minWidth": 104,
+              "label": "above"
+            }
+          ],
+          "gap": 8
+        },
+        {
+          "kind": "input",
+          "ref": "drawer1",
+          "control": "segmented"
+        },
+        {
+          "kind": "input",
+          "ref": "drawer2",
+          "control": "segmented"
+        },
+        {
+          "kind": "input",
+          "ref": "drawer3",
+          "control": "segmented"
+        },
+        {
+          "kind": "input",
+          "ref": "drawer4",
+          "control": "segmented"
+        },
+        {
+          "kind": "input",
+          "ref": "drawer5",
+          "control": "segmented"
+        },
+        {
+          "kind": "diagram",
+          "title": "Шкаф и заключваща шина",
+          "description": "Червено означава мъртва зона или недостиг. Синият размер FAo е показан отделно от светлата височина.",
+          "viewBox": {
+            "x": -96,
+            "y": {
+              "ref": "viewY"
+            },
+            "width": 495,
+            "height": {
+              "ref": "viewH"
+            }
+          },
+          "elements": [
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": 0,
+              "width": 300,
+              "height": {
+                "ref": "cabinet"
+              },
+              "fill": "surface",
+              "strokeWidth": 2
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": 0,
+              "width": 298,
+              "height": {
+                "ref": "topSpace"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "hatch": true,
+              "opacity": 0.28
+            },
+            {
+              "kind": "text",
+              "x": 140,
+              "y": {
+                "ref": "topLabel"
+              },
+              "text": "Горна мъртва зона",
+              "fill": "red"
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": {
+                "ref": "used"
+              },
+              "width": 298,
+              "height": {
+                "ref": "free"
+              },
+              "fill": "green",
+              "stroke": "green",
+              "opacity": 0.27,
+              "when": {
+                "ref": "showFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 1,
+              "y": {
+                "ref": "cabinet"
+              },
+              "width": 298,
+              "height": {
+                "ref": "short"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "hatch": true,
+              "opacity": 0.27,
+              "when": {
+                "ref": "showShort",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "stack",
+              "axis": "y",
+              "x": 18,
+              "y": {
+                "ref": "topSpace"
+              },
+              "gap": {
+                "ref": "gap"
+              },
+              "items": [
+                {
+                  "size": {
+                    "ref": "drawerH1"
+                  },
+                  "when": {
+                    "ref": "showDrawer1",
+                    "equals": 1
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "drawerH1"
+                      },
+                      "radius": 3,
+                      "fill": "#d9e8ed",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "couplingY1"
+                      },
+                      "text": "Чекмедже 1",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "drawerH1"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "drawerH1"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "couplingY1"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "drawerH2"
+                  },
+                  "when": {
+                    "ref": "showDrawer2",
+                    "equals": 1
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "drawerH2"
+                      },
+                      "radius": 3,
+                      "fill": "#e9dfc5",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "couplingY2"
+                      },
+                      "text": "Чекмедже 2",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "drawerH2"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "drawerH2"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "couplingY2"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "drawerH3"
+                  },
+                  "when": {
+                    "ref": "showDrawer3",
+                    "equals": 1
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "drawerH3"
+                      },
+                      "radius": 3,
+                      "fill": "#d8e6ce",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "couplingY3"
+                      },
+                      "text": "Чекмедже 3",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "drawerH3"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "drawerH3"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "couplingY3"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "drawerH4"
+                  },
+                  "when": {
+                    "ref": "showDrawer4",
+                    "equals": 1
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "drawerH4"
+                      },
+                      "radius": 3,
+                      "fill": "#e6d9e9",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "couplingY4"
+                      },
+                      "text": "Чекмедже 4",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "drawerH4"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "drawerH4"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "couplingY4"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                },
+                {
+                  "size": {
+                    "ref": "drawerH5"
+                  },
+                  "when": {
+                    "ref": "showDrawer5",
+                    "equals": 1
+                  },
+                  "children": [
+                    {
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "width": 234,
+                      "height": {
+                        "ref": "drawerH5"
+                      },
+                      "radius": 3,
+                      "fill": "#d9dfed",
+                      "opacity": 0.85
+                    },
+                    {
+                      "kind": "text",
+                      "x": 105,
+                      "y": {
+                        "ref": "couplingY5"
+                      },
+                      "text": "Чекмедже 5",
+                      "fill": "black"
+                    },
+                    {
+                      "kind": "dimension",
+                      "axis": "y",
+                      "from": [
+                        234,
+                        0
+                      ],
+                      "to": [
+                        234,
+                        {
+                          "ref": "drawerH5"
+                        }
+                      ],
+                      "offset": 83,
+                      "value": {
+                        "ref": "drawerH5"
+                      }
+                    },
+                    {
+                      "kind": "hole",
+                      "x": 254,
+                      "y": {
+                        "ref": "couplingY5"
+                      },
+                      "radius": 7,
+                      "stroke": "orange",
+                      "fill": "surface"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "rect",
+              "x": 282,
+              "y": 0,
+              "width": 7,
+              "height": {
+                "ref": "rail"
+              },
+              "fill": "orange",
+              "stroke": "orange",
+              "opacity": 0.8
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                0,
+                0
+              ],
+              "to": [
+                0,
+                {
+                  "ref": "cabinet"
+                }
+              ],
+              "offset": -34,
+              "value": {
+                "ref": "cabinet"
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                0,
+                {
+                  "ref": "negativeFAo"
+                }
+              ],
+              "to": [
+                0,
+                0
+              ],
+              "offset": -63,
+              "value": {
+                "ref": "FAo"
+              },
+              "stroke": "blue",
+              "when": {
+                "ref": "showFAo",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "text",
+              "x": 130,
+              "y": {
+                "ref": "negativeFAo"
+              },
+              "text": {
+                "value": {
+                  "ref": "FAo"
+                },
+                "prefix": "FAo ",
+                "suffix": " мм"
+              },
+              "fill": "blue",
+              "when": {
+                "ref": "showFAo",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "text",
+              "x": 145,
+              "y": {
+                "ref": "freeLabel"
+              },
+              "text": {
+                "value": {
+                  "ref": "free"
+                },
+                "prefix": "Свободни ",
+                "suffix": " мм"
+              },
+              "fill": "green",
+              "when": {
+                "ref": "showFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "text",
+              "x": 145,
+              "y": {
+                "ref": "shortLabel"
+              },
+              "text": {
+                "value": {
+                  "ref": "short"
+                },
+                "prefix": "Недостиг ",
+                "suffix": " мм"
+              },
+              "fill": "red",
+              "when": {
+                "ref": "showShort",
+                "equals": 1
+              }
+            }
+          ]
+        },
+        {
+          "kind": "row",
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "topSpace"
+              },
+              "minWidth": 140
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "gap"
+              },
+              "minWidth": 140
+            }
+          ]
+        },
+        {
+          "kind": "row",
+          "items": [
+            {
+              "item": {
+                "kind": "result",
+                "ref": "occupied"
+              },
+              "minWidth": 145
+            },
+            {
+              "item": {
+                "kind": "result",
+                "ref": "remaining"
+              },
+              "minWidth": 145
+            },
+            {
+              "item": {
+                "kind": "result",
+                "ref": "deficit"
+              },
+              "minWidth": 145
+            }
+          ],
+          "gap": 6
+        }
+      ]
+    }
+  ]
+}

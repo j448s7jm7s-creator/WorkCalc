@@ -295,6 +295,11 @@ body.calculator-screen-open > main { display: none; }
 .calculator-segments button[aria-checked="true"] { border-color: var(--line); background: var(--surface); font-weight: 650; }
 .calculator-segments button:disabled { opacity: .64; cursor: default; }
 .calculator-segments button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.calculator-segments-explicit { flex-wrap: wrap; }
+.calculator-segments-explicit button {
+  flex: 1 1 44px;
+  min-inline-size: min(44px, 100%);
+}
 .calculator-pdf-attachment { justify-self: start; white-space: normal; }
 .calculator-header {
   position: sticky;

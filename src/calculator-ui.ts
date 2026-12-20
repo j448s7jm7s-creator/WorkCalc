@@ -15,7 +15,7 @@ import { formulaReferences } from "./formula-builder.js";
 import { inlineCalculatorAssets } from "./calculator-images.js";
 import { presentedCalculatorLayout } from "./calculator-presentation.js";
 import { arrangeCalculator } from "./calculator-layout.js";
-import type { LayoutCell, LayoutCondition, LayoutItem } from "./calculator-layout.js";
+import type { ChoiceControl, LayoutCell, LayoutCondition, LayoutItem } from "./calculator-layout.js";
 import { editCalculatorLayout, layoutContent } from "./calculator-layout-ui.js";
 import { attachDocumentLinks } from "./document-links-ui.js";
 import { calculatorResultState, displayCaption, parseDecimal, resultDescription } from "./calculator-display.js";
@@ -320,9 +320,12 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
     const items = presentedCalculatorLayout(definition);
     const leaves = layoutLeaves(items);
     const inputCells = new Map<string, LayoutCell>();
+    const inputControls = new Map<string, ChoiceControl>();
     const hiddenInputConditions = new Map<string, LayoutCondition[]>();
     function collectInput(item: LayoutItem, rowWhen?: LayoutCondition): void {
-      if (item.kind === "input") hiddenInputConditions.set(item.ref, [rowWhen, item.when].filter(condition => condition !== undefined));
+      if (item.kind !== "input") return;
+      hiddenInputConditions.set(item.ref, [rowWhen, item.when].filter(condition => condition !== undefined));
+      if (item.control) inputControls.set(item.ref, item.control);
     }
     for (const item of items) {
       if (item.kind !== "row") collectInput(item);
@@ -400,7 +403,7 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
         const labels = parameter.choiceLabels;
         const text = Array.isArray(labels) ? labels[parameter.choices!.indexOf(value)] : labels?.[String(value)];
         return text ?? String(value).replace(".", ",");
-      }, cell?.control === "select");
+      }, cell?.control ?? inputControls.get(parameter.id));
       if (choice) {
         const { select } = choice;
         input = select;

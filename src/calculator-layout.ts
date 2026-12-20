@@ -8,8 +8,10 @@ import type { Calculator, CalculatorResult } from "./calculator.js";
 import { diagramLimits, diagramSources, validDiagram } from "./diagram-format.js";
 import type { Diagram } from "./diagram-format.js";
 
+export type ChoiceControl = "select" | "segmented";
 type RowBlock =
-  | { kind: "input" | "result" | "formula"; ref: string }
+  | { kind: "input"; ref: string; control?: ChoiceControl }
+  | { kind: "result" | "formula"; ref: string }
   | { kind: "section" | "subtitle" | "text" | "resultHeading"; text: string; style?: DocumentStyle };
 type LayoutBlock =
   | RowBlock
@@ -26,7 +28,7 @@ type LayoutLeaf = LayoutBlock & { when?: LayoutCondition };
 export type LayoutCell = {
   item: RowBlock & { when?: LayoutCondition };
   width?: number; weight?: number; minWidth?: number;
-  label?: "above" | "side"; control?: "select";
+  label?: "above" | "side"; control?: ChoiceControl;
 };
 export type LayoutRow = { kind: "row"; items: LayoutCell[]; gap?: number; when?: LayoutCondition };
 export type LayoutItem = LayoutLeaf | LayoutRow;
@@ -126,6 +128,10 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
   function number(value: unknown, min: number, max: number): value is number {
     return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
   }
+  function validControl(value: unknown, item: Record<string, unknown>): boolean {
+    return (value === "select" || value === "segmented") && item.kind === "input" &&
+      typeof item.ref === "string" && !!conditionInputs.get(item.ref)?.choices;
+  }
   function validateItem(raw: Record<string, unknown>, position: string): void {
     const { when, ...item } = raw;
     if (Object.hasOwn(raw, "when")) {
@@ -155,8 +161,7 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
             (Object.hasOwn(cell, "weight") && !number(cell.weight, .25, 12)) ||
             (Object.hasOwn(cell, "minWidth") && !number(cell.minWidth, 44, 768)) ||
             (Object.hasOwn(cell, "label") && (cell.item.kind !== "input" || (cell.label !== "above" && cell.label !== "side"))) ||
-            (Object.hasOwn(cell, "control") && (cell.item.kind !== "input" || cell.control !== "select" ||
-              typeof cell.item.ref !== "string" || !conditionInputs.get(cell.item.ref)?.choices))) {
+            (Object.hasOwn(cell, "control") && !validControl(cell.control, cell.item))) {
             fail(`невалидна клетка ${position}.${index + 1}`);
           }
           validateItem(cell.item, `${position}.${index + 1}`);
@@ -164,6 +169,14 @@ export function validateLayout(value: unknown, calculator: Calculator, fail: (me
         break;
       }
       case "input":
+        if (Object.hasOwn(item, "control") && !validControl(item.control, item)) {
+          fail(`невалиден вид селектор на позиция ${position}`);
+        }
+        if (Object.keys(item).some(key => !["kind", "ref", "control"].includes(key)) ||
+          typeof item.ref !== "string" || !references.delete(`input:${item.ref}`)) {
+          fail("повторена или непозната препратка");
+        }
+        break;
       case "result":
       case "formula":
         if (Object.keys(item).length !== 2 || typeof item.ref !== "string" ||

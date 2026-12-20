@@ -13,6 +13,23 @@ const formats = new URL("../dist/formats/", import.meta.url);
 const cabloxx = decodeCalculators(await readFile(new URL("cabloxx-rows.example.json", formats), "utf8"))[0];
 const mixed = decodeCalculators(await readFile(new URL("mixed-layout-rows.example.json", formats), "utf8"))[0];
 const legacy = decodeCalculators(await readFile(new URL("cabloxx-diagram.example.json", formats), "utf8"))[0];
+const segmented = decodeCalculators(await readFile(new URL("cabloxx-segmented.example.json", formats), "utf8"))[0];
+
+test("selector overrides validate on a placement and a row cell without migrating existing calculators", () => {
+  const placement = { kind: "input", ref: "section", control: "segmented" };
+  const rest = { kind: "row", items: [{ item: { kind: "input", ref: "finish" }, control: "segmented" }] };
+  const model = validateCalculator({ ...mixed, layout: [placement, rest] });
+  assert.deepEqual(decodeCalculators(encodeCalculators([model])), [model]);
+  assert.deepEqual(calculate(segmented, new Map()), calculate(cabloxx, new Map()));
+  assert.deepEqual(segmented.formulas, cabloxx.formulas);
+  assert.deepEqual(segmented.layout.filter(item => item.control === "segmented").map(item => item.ref),
+    ["drawer1", "drawer2", "drawer3", "drawer4", "drawer5"]);
+  for (const item of [
+    { ...placement, control: "radio" }, { ...placement, ref: "length" },
+    { kind: "result", ref: "ready", control: "segmented" },
+    { kind: "row", items: [{ item: { kind: "input", ref: "length" }, control: "segmented" }] },
+  ]) assert.throws(() => validateCalculator({ ...mixed, layout: [item] }), /layout:/);
+});
 
 test("an explicit row retains order and never duplicates grouped inputs or changes legacy layouts", () => {
   assert.deepEqual(presentedCalculatorLayout(cabloxx), cabloxx.layout);

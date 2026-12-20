@@ -13,6 +13,7 @@ const publicAssets = [
   "index.html", "styles.css", "manifest.webmanifest", "icons", "pdfjs", "formats/calculator-v1.schema.json", "formats/tandembox-example.json", "formats/movento-example.json", "formats/tandem-example.json", "formats/movento-linked-inputs-example.json",
   "formats/cabloxx-diagram.example.json", "formats/drill-diagram.example.json",
   "formats/cabloxx-rows.example.json", "formats/mixed-layout-rows.example.json",
+  "formats/cabloxx-segmented.example.json",
 ];
 
 await rm(dist, { recursive: true, force: true });
