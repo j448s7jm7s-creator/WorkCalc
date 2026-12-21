@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
-import { readHTMLSource, validateHTMLSource, validateHTMLValues, maxHTMLBytes } from "../dist/html-calculator-format.js";
+import { readHTMLSource, validateHTMLSource, validateHTMLValues, maxHTMLBytes, externalHTMLLink } from "../dist/html-calculator-format.js";
 import { prepareHTMLCalculator } from "../dist/html-calculator-sandbox.js";
 import { openLibrary, createFolder, createNote, saveHTMLCalculator, saveHTMLCalculatorValues,
   readHTMLCalculator, renameEntry, moveEntries, deleteEntry, listEntries } from "../dist/storage.js";
@@ -16,6 +16,10 @@ const sample = await readFile(new URL("../dist/examples/drawer-fronts.html", imp
 test("standalone HTML bounds and value bridge format", async () => {
   assert.equal(await readHTMLSource(new Blob(["\uFEFF<p>Мярка</p>"])), "\uFEFF<p>Мярка</p>");
   assert.equal(validateHTMLSource("<canvas></canvas>"), "<canvas></canvas>");
+  assert.equal(externalHTMLLink("https://example.test/manual?language=bg")?.hostname, "example.test");
+  assert.equal(externalHTMLLink("http://example.test")?.protocol, "http:");
+  for (const address of ["javascript:alert(1)", "data:text/html,test", "file:///test", "//example.test",
+    "https://user@example.test", "https://", 5]) assert.equal(externalHTMLLink(address),undefined);
   assert.throws(() => validateHTMLSource(" "), /UTF-8/);
   assert.throws(() => validateHTMLSource("я".repeat(maxHTMLBytes / 2 + 1)), /2 MiB/);
   await assert.rejects(() => readHTMLSource(new Blob([Uint8Array.of(0xff)])), /UTF-8/);
@@ -34,13 +38,16 @@ test("inert parsing creates the trusted policy first and hashes every script bef
     '<base href="https://invalid.test"><meta http-equiv="refresh" content="0;url=https://invalid.test">' +
     '<script src="https://invalid.test/s.js"></script><script>window.ok=1;</script></head><body class="test">' +
     '<img src="https://invalid.test" onload="window.error=1"><svg><use href="#legend"></use></svg>' +
-    '<iframe srcdoc="<script>window.error=1</script>"></iframe><a href="#target">Go</a></body></html>', "https://workcalc.test");
+    '<iframe srcdoc="<script>window.error=1</script>"></iframe><a href="#target">Go</a>' +
+    '<a href="https://example.test/manual" target="_blank">Manual</a><a href="javascript:alert(1)">Unsafe</a></body></html>', "https://workcalc.test");
   assert.equal(title, "Тест");
   assert.match(document, /<head id="custom"><meta http-equiv="Content-Security-Policy"/);
   assert.match(document, /connect-src 'none'; frame-src 'none'/);
   assert.doesNotMatch(document, /invalid\.test|onload=|<iframe|window\.error/);
   assert.match(document, /<body class="test">/);
   assert.match(document, /<use href="#legend">/);
+  assert.match(document, /<a href="https:\/\/example.test\/manual" target="_blank">/);
+  assert.match(document, /<a>Unsafe<\/a>/);
   assert.match(document, /window\.ok=1/);
   const scripts = [...document.matchAll(/<script>([\s\S]*?)<\/script>/gu)];
   assert.equal(scripts.length, 2);

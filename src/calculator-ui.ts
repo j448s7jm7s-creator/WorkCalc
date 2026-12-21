@@ -27,7 +27,7 @@ import { formulaEditor } from "./formula-ui.js";
 import { diagramSources } from "./diagram-format.js";
 import { diagramView } from "./diagram-ui.js";
 
-type LibraryPosition = { folder: string | null; scroll: number; query: string; tags: string[] };
+export type LibraryPosition = { folder: string | null; scroll: number; query: string; tags: string[] };
 type CalculatorHistory = { workcalcCalculator: true; position: LibraryPosition; id?: string };
 
 type LibraryNavigation = {

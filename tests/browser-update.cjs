@@ -8,14 +8,15 @@ const engine = process.env.WORKCALC_BROWSER || 'chromium';
 const withFiles = engine !== 'webkit' || process.env.WORKCALC_WEBKIT_BLOBS === '1';
 const [baseline, release, oldVersion, newVersion] = process.argv.slice(2);
 assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ old-version new-version');
-const priorDiagram = ['2.7.0', '2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
+const priorDiagram = ['2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0'].includes(oldVersion) ? {
   kind:'diagram',title:'Upgrade diagram',
   elements:[{kind:'rect',x:0,y:0,width:{ref:'W'},height:20}],
 } : undefined;
-const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
+const priorRow = ['2.8.0', '2.8.1', '2.8.2', '2.9.0'].includes(oldVersion) ? {
   kind:'row',gap:12,items:[{item:{kind:'input',ref:'W'}},{item:{kind:'text',text:'Upgrade row'}}],
 } : undefined;
 (async () => {
+  const legacyHTML = '<h1>Upgrade HTML</h1><output></output><script>WorkCalc.load().then(values=>document.querySelector("output").textContent=values.width);</script>';
   let directory = baseline;
   let offlineAtOrigin = false;
   const mime = {js:'text/javascript',mjs:'text/javascript',html:'text/html',css:'text/css',json:'application/json',png:'image/png',webmanifest:'application/manifest+json',wasm:'application/wasm'};
@@ -37,7 +38,7 @@ const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     assert.equal(await page.evaluate(async () => (await (await fetch('./version.json')).json()).version),oldVersion);
     const legacyImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=";
-    const before = await page.evaluate(async ({ image, withFiles, priorDiagram, priorRow }) => {
+    const before = await page.evaluate(async ({ image, withFiles, priorDiagram, priorRow, legacyHTML }) => {
       const s=await import('./storage.js');
       const db=await s.openLibrary();
       await s.createFolder(db,null,'Upgrade folder');
@@ -64,9 +65,14 @@ const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
         await s.saveCalculators(db,[definition],calc,{},await s.readCalculatorImages(db,{id:calc,definition}));
         await s.editLibraryTags(db,state => { state.assignments[note] = ["upgrade tag"]; });
       }
+      let html;
+      if (s.saveHTMLCalculator) {
+        html = await s.saveHTMLCalculator(db, folder.id, "Upgrade HTML", legacyHTML);
+        await s.saveHTMLCalculatorValues(db, html, { width: 713 });
+      }
       db.close();
-      return {calc,note,folder:folder.id,...(pdf ? {pdf} : {})};
-    }, { image: legacyImage, withFiles, priorDiagram, priorRow });
+      return {calc,note,folder:folder.id,...(pdf ? {pdf} : {}),...(html ? {html} : {})};
+    }, { image: legacyImage, withFiles, priorDiagram, priorRow, legacyHTML });
     directory = release;
     const other = await context.newPage();
     await other.goto(url);
@@ -153,14 +159,18 @@ const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
         diagram:record.definition.layout?.find(item=>item.kind==='diagram'),
         row:record.definition.layout?.find(item=>item.kind==='row'),
         files,
+        html: ids.html ? await s.readHTMLCalculator(db,ids.html) : undefined,
       };
     },before);
     assert.deepEqual(new Set(after.ids),new Set(Object.values(before)));
     if (before.pdf) assert.equal(new Map(after.parents).get(before.pdf), before.folder);
     assert.equal(new Map(after.parents).get(before.calc), before.folder);
     assert.equal(new Map(after.parents).get(before.note), before.folder);
+    if (before.html) assert.equal(new Map(after.parents).get(before.html), before.folder);
     assert.deepEqual({...after,ids:[],parents:[]},{name:'shopdraw',version:Number(newVersion.split('.')[1]) >= 9 ? 9 : 8,ids:[],parents:[],
-      note:'Upgrade note',calc:17.5,diagram:priorDiagram,row:priorRow,files:withFiles ? {
+      note:'Upgrade note',calc:17.5,diagram:priorDiagram,row:priorRow,
+      html: before.html ? { source:legacyHTML, values:{width:713} } : undefined,
+      files:withFiles ? {
         pdf:'%PDF-1.7\nUpgrade PDF',image:legacyImage.split(",")[1],links:[before.calc],
       } : undefined});
     if (engine === 'webkit') {
@@ -171,6 +181,11 @@ const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
       assert.equal((await next.reload()).fromServiceWorker(),true);
     }
     await next.getByRole('button',{name:'Upgrade folder'}).waitFor();
+    if (before.html) {
+      await next.getByRole("button",{name:"Upgrade folder",exact:true}).click();
+      await next.getByRole("button",{name:"Upgrade HTML",exact:true}).click();
+      await next.locator("#html-dialog").frameLocator("iframe").getByText("713",{exact:true}).waitFor();
+    }
     console.log(`${engine}: ${oldVersion} → ${newVersion}, cache activation, IndexedDB data and offline reload verified.`);
   } finally {await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

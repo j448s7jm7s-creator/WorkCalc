@@ -1,6 +1,6 @@
 import { parse, parseFragment, serialize } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { HTMLCalculatorError, validateHTMLSource } from "./html-calculator-format.js";
+import { externalHTMLLink, HTMLCalculatorError, validateHTMLSource } from "./html-calculator-format.js";
 
 type Parent = DefaultTreeAdapterTypes.ParentNode;
 type Element = DefaultTreeAdapterTypes.Element;
@@ -53,9 +53,11 @@ function sanitize(root: Parent): { scripts: string[]; title: string } {
           node.childNodes = [{ nodeName:"#text", value:source, parentNode:node }];
         }
       }
-      node.attrs = node.attrs.filter(({ name, value }) =>
-        !name.startsWith("on") && !discardedAttributes.has(name) &&
-        (!urlAttributes.has(name) || /^(?:#|data:)/iu.test(value.trim())));
+      node.attrs = node.attrs.filter(({ name, value }) => {
+        if (name.startsWith("on") || discardedAttributes.has(name)) return false;
+        if (tag === "a" && name === "href") return value.trim().startsWith("#") || !!externalHTMLLink(value);
+        return !urlAttributes.has(name) || /^(?:#|data:)/iu.test(value.trim());
+      });
       if (tag === "title" && !title && node.namespaceURI === htmlNamespace) {
         title = node.childNodes.map(child => "value" in child ? child.value : "").join("").trim().slice(0,120);
       }
@@ -91,44 +93,139 @@ function bridgeScript(parentOrigin: string): string {
         return true;
       }
     }) });
-    parent.postMessage({ type: namespace + ":ready" }, host);
-    document.addEventListener("DOMContentLoaded", () => {
-      for (const drawing of document.querySelectorAll("svg[data-workcalc-zoom], canvas[data-workcalc-zoom]")) {
-        const panel = document.createElement("section");
-        const actions = document.createElement("div");
-        const viewport = document.createElement("div");
-        const stage = document.createElement("div");
-        const originalStyle = drawing.getAttribute("style");
-        viewport.tabIndex = 0;
-        viewport.setAttribute("aria-label", "Мащабируем чертеж");
-        viewport.style.cssText = "overflow:auto;max-height:70vh;overscroll-behavior:contain";
-        drawing.before(panel);
-        panel.append(actions, viewport);
-        viewport.append(stage);
-        stage.append(drawing);
-        actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
-        let zoom = 1;
-        for (const [label, caption, delta] of [["−","Намали чертежа",-.25], ["100%","Побери чертежа",0], ["+","Увеличи чертежа",.25]]) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.textContent = label;
-          button.setAttribute("aria-label", caption);
-          button.style.cssText = "min-width:44px;min-height:44px;font:inherit";
-          button.addEventListener("click", () => {
-            zoom = delta ? Math.max(.5, Math.min(4, zoom + delta)) : 1;
-            stage.style.width = zoom * 100 + "%";
-            if (zoom === 1) {
-              if (originalStyle === null) drawing.removeAttribute("style");
-              else drawing.setAttribute("style", originalStyle);
-            } else {
-              drawing.style.width = "100%";
-              drawing.style.height = "auto";
-              drawing.style.maxWidth = drawing.style.maxHeight = "none";
-            }
-          });
-          actions.append(button);
-        }
+    // The port is created before any imported script executes. It is never
+    // exposed on window or sent back to the iframe.
+    const links = new MessageChannel();
+    const sendLink = links.port1.postMessage.bind(links.port1);
+    parent.postMessage({ type: namespace + ":ready" }, host, [links.port2]);
+    function linkAddress(event) {
+      const anchor = event.composedPath().find(node => node instanceof Element && node.matches("a[href]"));
+      return anchor?.getAttribute("href")?.trim() ?? "";
+    }
+    for (const type of ["click", "auxclick"]) document.addEventListener(type, event => {
+      const href = linkAddress(event);
+      if (!href || href.startsWith("#")) return;
+      event.preventDefault();
+      if (/^https?[:][/][/]/i.test(href)) {
+        event.stopImmediatePropagation();
+        if (event.isTrusted && (event.button === 0 || event.button === 1)) sendLink(href);
       }
+    }, { capture: true });
+    document.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const href = linkAddress(event);
+      if (!href.startsWith("#")) return;
+      // Keep local anchors out of the parent tab's joint session history.
+      event.preventDefault();
+      if (href === "#") window.scrollTo(0, 0);
+      else {
+        let id = href.slice(1);
+        try { id = decodeURIComponent(id); } catch {}
+        document.getElementById(id)?.scrollIntoView();
+      }
+    });
+    document.addEventListener("DOMContentLoaded", () => {
+      const enhanced = new WeakSet();
+      const drawings = "img, svg, canvas";
+      function enhance(drawing) {
+        if (enhanced.has(drawing) || drawing.parentElement?.closest("svg")) return;
+        enhanced.add(drawing);
+        if (drawing.localName === "svg" && !drawing.hasAttribute("viewBox")) {
+          const width = drawing.getAttribute("width")?.replace(/px$/i, "");
+          const height = drawing.getAttribute("height")?.replace(/px$/i, "");
+          if (Number(width) > 0 && Number(height) > 0) drawing.setAttribute("viewBox", "0 0 " + width + " " + height);
+          else {
+            try {
+              const bounds = drawing.getBBox();
+              if (bounds.width && bounds.height) drawing.setAttribute("viewBox", [bounds.x,bounds.y,bounds.width,bounds.height].join(" "));
+            } catch {}
+          }
+        }
+        let zoom = 1;
+        let viewport;
+        let fit;
+        let originalStyle;
+        const media = drawing.closest("picture") ?? drawing;
+        function makeViewport() {
+          const view = document.createElement("div");
+          view.className = "workcalc-html-drawing-viewport";
+          view.tabIndex = 0;
+          view.setAttribute("aria-label", "Мащабируем чертеж");
+          media.before(view);
+          view.append(media);
+          return view;
+        }
+        function scale(by) {
+          const next = Math.max(.5, Math.min(4, by));
+          if (next === 1) {
+            if (originalStyle === undefined) return;
+            if (originalStyle === null) drawing.removeAttribute("style");
+            else drawing.setAttribute("style", originalStyle);
+            originalStyle = undefined;
+            fit = undefined;
+            viewport.scrollLeft = 0;
+          } else {
+            if (!fit) {
+              const { width, height } = drawing.getBoundingClientRect();
+              if (!width || !height) return;
+              fit = { width, height };
+              originalStyle = drawing.getAttribute("style");
+            }
+            viewport ??= makeViewport();
+            drawing.style.setProperty("width", fit.width * next + "px", "important");
+            drawing.style.setProperty("height", fit.height * next + "px", "important");
+            drawing.style.setProperty("max-inline-size", "none", "important");
+            drawing.style.setProperty("max-block-size", "none", "important");
+          }
+          zoom = next;
+        }
+        if (drawing.hasAttribute("data-workcalc-zoom")) {
+          viewport = makeViewport();
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
+          viewport.before(actions);
+          for (const [label, caption, delta] of [["−","Намали чертежа",-.25], ["100%","Побери чертежа",0], ["+","Увеличи чертежа",.25]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = label;
+            button.setAttribute("aria-label", caption);
+            button.style.cssText = "min-width:44px;min-height:44px;font:inherit";
+            button.addEventListener("click", () => scale(delta ? zoom + delta : 1));
+            actions.append(button);
+          }
+        }
+        let gesture;
+        function distance(event) {
+          const a = event.touches[0], b = event.touches[1];
+          return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        }
+        drawing.addEventListener("touchstart", event => {
+          if (event.touches.length !== 2) return;
+          const start = distance(event);
+          if (!start) return;
+          gesture = { start, zoom };
+          if (event.cancelable) event.preventDefault();
+        }, { passive: false });
+        drawing.addEventListener("touchmove", event => {
+          if (!gesture || event.touches.length !== 2) return;
+          if (event.cancelable) event.preventDefault();
+          scale(gesture.zoom * distance(event) / gesture.start);
+        }, { passive: false });
+        drawing.addEventListener("touchend", () => { gesture = undefined; }, { passive: true });
+        drawing.addEventListener("touchcancel", () => { gesture = undefined; }, { passive: true });
+        // WebKit can deliver a separate gesture event before the touchmove.
+        for (const name of ["gesturestart", "gesturechange"]) drawing.addEventListener(name, event => {
+          if (gesture && event.cancelable) event.preventDefault();
+        }, { passive: false });
+      }
+      document.querySelectorAll(drawings).forEach(enhance);
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (!(node instanceof Element) || node.parentElement?.closest("svg")) continue;
+          if (node.matches(drawings)) enhance(node);
+          else node.querySelectorAll(drawings).forEach(enhance);
+        }
+      }).observe(document.body, { childList: true, subtree: true });
     }, { once: true });
   })();`;
 }
@@ -154,6 +251,10 @@ export async function prepareHTMLCalculator(input: string, origin: string): Prom
   const preamble = `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
     '<meta http-equiv="X-DNS-Prefetch-Control" content="off"><meta name="color-scheme" content="light dark">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>img,canvas,svg:not(svg svg){max-inline-size:100%!important;max-block-size:calc(100dvh - 2rem)!important;' +
+    'min-inline-size:0!important;min-block-size:0!important;touch-action:pan-x pan-y}' +
+    'img,canvas{object-fit:contain!important}' +
+    '.workcalc-html-drawing-viewport{display:block;max-inline-size:100%;overflow-x:auto;overflow-y:hidden}</style>' +
     `<script>${bootstrap}</script>`;
   const html = tree.childNodes.find((node): node is Element => "tagName" in node && node.tagName === "html")!;
   const head = html.childNodes.find((node): node is Element => "tagName" in node && node.tagName === "head")!;

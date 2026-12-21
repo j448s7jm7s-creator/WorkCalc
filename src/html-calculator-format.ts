@@ -42,3 +42,11 @@ export function validateHTMLValues(raw: unknown): HTMLValues {
   }
   return values;
 }
+
+export function externalHTMLLink(raw: unknown): URL | undefined {
+  if (typeof raw !== "string" || raw.length > 4096 || !/^https?:\/\//iu.test(raw.trim())) return;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return url;
+  } catch { /* An incomplete or malformed address is not actionable. */ }
+}

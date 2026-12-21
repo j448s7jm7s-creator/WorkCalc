@@ -2,13 +2,35 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { crc32, deflateSync } from "node:zlib";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const engine = process.env.WORKCALC_BROWSER ?? "chromium";
 const { [engine]: browserType, devices } = require(process.env.SHOPDRAW_PLAYWRIGHT ?? "playwright");
 const dist = new URL("../dist/", import.meta.url);
-const profiles = engine === "webkit" ? ["iPhone 13"] : ["Desktop Chrome", "Pixel 7"];
+const profiles = engine === "webkit" ? ["iPhone 13", "Desktop Safari"] : ["Desktop Chrome", "Pixel 7"];
+
+function largePNG() {
+  const size = Buffer.alloc(13);
+  size.writeUInt32BE(1600, 0);
+  size.writeUInt32BE(1000, 4);
+  size[8] = 8;
+  function chunk(name, data) {
+    const bytes = Buffer.concat([Buffer.from(name), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(bytes));
+    return Buffer.concat([length, bytes, crc]);
+  }
+  return "data:image/png;base64," + Buffer.concat([
+    Buffer.from("89504e470d0a1a0a","hex"),
+    chunk("IHDR", size),
+    chunk("IDAT", deflateSync(Buffer.alloc(1601 * 1000))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+}
 const type = { html: "text/html", htm: "text/html", css: "text/css", js: "text/javascript", json: "application/json" };
 
 test("library HTML documents, offline inputs and sandbox in " + engine, { timeout: 240_000 }, async t => {
@@ -18,7 +40,8 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
     const path = new URL(req.url, "http://localhost").pathname;
     if (path.startsWith("/probe/")) {
       network.push(path);
-      res.writeHead(204).end();
+      if (path === "/probe/manual") res.writeHead(200, { "Content-Type":"text/html; charset=utf-8" }).end("<h1>Пробна спецификация</h1>");
+      else res.writeHead(204).end();
       return;
     }
     if (offlineAtOrigin) return res.writeHead(503).end();
@@ -85,7 +108,7 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
         const before = (await drawing.boundingBox()).width;
         await frame.getByRole("button", { name:"Увеличи чертежа" }).click();
         assert.ok((await drawing.boundingBox()).width > before);
-        await dialog.getByRole("button", { name:"Цял екран", exact:true }).click();
+        assert.equal(await dialog.getByRole("button", { name:"Цял екран", exact:true }).count(),0);
         assert.ok(await dialog.evaluate(el => Math.abs(el.clientWidth - innerWidth) <= 4));
         await close();
 
@@ -137,6 +160,123 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
         assert.equal(page.url(), base);
         await close();
         assert.equal(await entries.getByRole("button", { name:"Контролна страница", exact:true }).count(),0);
+
+        const long = `<!doctype html><title>Дълъг технически документ</title><style>body{margin:10px}</style>
+          <a href="${base}probe/manual" target="_blank" id="manual">Техническа спецификация</a>
+          <a href="#end">Към края</a>
+          <label>Широчина <input id="width" value="650"></label>
+          <img alt="Растерна схема" src="${largePNG()}" width="1600" height="1000">
+          ${Array.from({ length:36 }, (_, i) => `<p style="height:3rem">Технически ред ${i+1}</p>`).join("")}
+          <svg width="1500" height="1800" data-workcalc-zoom role="img" aria-label="SVG схема">
+            <rect id="bounds" x="0" y="0" width="1500" height="1800" fill="#187037"/>
+          </svg>
+          <p id="end">Край на документа</p>
+          <script>
+            const field = document.querySelector("#width");
+            WorkCalc.load().then(values => { if (typeof values.width === "string") field.value = values.width; });
+            field.addEventListener("input", () => { void WorkCalc.save({ width:field.value }); });
+            // Script-only requests are not genuine link activations.
+            document.querySelector("#manual").click();
+            parent.postMessage({ type:"workcalc-html-v1:link", url:"${base}probe/forged" }, "*");
+          </script>`;
+        await fromFile("long-document.html", Buffer.from(long));
+        await frame.getByRole("img", { name:"Растерна схема" }).waitFor();
+        await save();
+        await entries.getByRole("button", { name:"Дълъг технически документ", exact:true }).click();
+        const raster = frame.getByRole("img", { name:"Растерна схема" });
+        const vector = frame.getByRole("img", { name:"SVG схема" });
+        const fit = await raster.evaluate(async image => {
+          await image.decode();
+          const bounds = image.getBoundingClientRect();
+          return { width:bounds.width, height:bounds.height, original:[image.naturalWidth,image.naturalHeight],
+            viewport:[innerWidth,innerHeight], horizontal:document.documentElement.scrollWidth };
+        });
+        assert.deepEqual(fit.original,[1600,1000]);
+        assert.ok(fit.width <= fit.viewport[0] && fit.height <= fit.viewport[1]);
+        assert.ok(fit.horizontal <= fit.viewport[0]);
+        const measure = await vector.evaluate(svg => {
+          const block = svg.querySelector("#bounds").getBoundingClientRect();
+          const viewport = svg.getBoundingClientRect();
+          return { drawing:[block.width,block.height], bounds:[viewport.width,viewport.height], dimensions:[innerWidth,innerHeight] };
+        });
+        assert.ok(measure.bounds.every((value,i) => value <= measure.dimensions[i]));
+        assert.ok(measure.drawing.every((value,i) => value <= measure.bounds[i] + 1));
+        assert.ok(Math.abs(measure.drawing[0] / measure.drawing[1] - 1500/1800) < .01);
+        assert.equal(await dialog.locator("#html-content").evaluate(el=>getComputedStyle(el).overflowY),"hidden");
+        assert.ok(await dialog.evaluate(el => Math.abs(el.clientWidth - innerWidth) <= 4));
+
+        await frame.getByRole("textbox",{name:"Широчина"}).fill("713");
+        assert.deepEqual(network, []);
+        const tabs = [];
+        context.on("page", opened => { tabs.push(opened); });
+        if (profile === "iPhone 13") await page.evaluate(() => { window.open = () => null; });
+        await frame.getByRole("link",{name:"Техническа спецификация"}).click();
+        const fallback = dialog.locator("#html-external");
+        for (let attempt=0; !tabs.length && !await fallback.isVisible() && attempt<30; attempt++) await page.waitForTimeout(100);
+        if (profile === "iPhone 13") assert.equal(await fallback.isVisible(),true);
+        if (await fallback.isVisible()) await fallback.click();
+        await page.waitForFunction(()=>document.querySelector("#html-dialog").open);
+        for (let attempt=0; !tabs.length && attempt<30; attempt++) await page.waitForTimeout(100);
+        assert.equal(tabs.length,1);
+        await tabs[0].getByRole("heading",{name:"Пробна спецификация"}).waitFor();
+        assert.equal(await tabs[0].evaluate(()=>window.opener === null),true);
+        assert.deepEqual(network,["/probe/manual"]);
+        await tabs[0].close();
+        assert.equal(await frame.getByRole("textbox",{name:"Широчина"}).inputValue(),"713");
+
+        const route = page.url();
+        assert.match(route,/#html=/);
+        await frame.getByRole("link",{name:"Към края"}).click();
+        const end = frame.getByText("Край на документа",{exact:true});
+        await end.waitFor();
+        assert.equal(page.url(),route);
+        await end.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+        const bottom = await end.evaluate(() => scrollY);
+        assert.ok(bottom > 1000);
+        const box = await vector.boundingBox();
+        const frameBox = await dialog.locator("iframe").boundingBox();
+        if (profile === "iPhone 13") {
+          // The mobile WebKit driver has no wheel or swipe API. Exercise its
+          // document scroller here; the desktop WebKit case uses a wheel.
+          await end.evaluate(() => window.scrollBy(0,-520));
+        } else {
+          await page.mouse.move(frameBox.x + 30, Math.max(frameBox.y + 10, Math.min(box.y + box.height / 2, frameBox.y + frameBox.height - 30)));
+          await page.mouse.wheel(0,-520);
+        }
+        await end.evaluate(() => new Promise(resolve => setTimeout(resolve,300)));
+        assert.ok(await end.evaluate(() => scrollY) < bottom, "Scrolling up from the bottom reaches the main frame scroller");
+        await vector.scrollIntoViewIfNeeded();
+        if (profile === "Pixel 7") {
+          const client = await context.newCDPSession(page);
+          try {
+            const bounds = await vector.boundingBox();
+            const x = Math.round(bounds.x + bounds.width / 2);
+            const y = Math.round(Math.max(bounds.y,frameBox.y) + 35);
+            const touchPoints = span => [{ x:x-span,y,id:0 },{ x:x+span,y,id:1 }];
+            await client.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:touchPoints(20)});
+            await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(45)});
+            // Keep the second movement after touch events have reached the frame.
+            await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(60)});
+            await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+            assert.ok(await vector.evaluate(svg=>svg.getBoundingClientRect().height) > measure.bounds[1]);
+            await frame.getByRole("button",{name:"Побери чертежа"}).click();
+          } finally { await client.detach(); }
+        }
+        await frame.getByRole("button",{name:"Увеличи чертежа"}).click();
+        assert.equal(await vector.evaluate(svg=>getComputedStyle(svg.parentElement).overflowY),"hidden");
+        assert.ok(await vector.evaluate(svg=>svg.getBoundingClientRect().height) > measure.bounds[1]);
+
+        await page.reload();
+        await frame.getByRole("textbox",{name:"Широчина"}).waitFor();
+        await frame.getByRole("textbox",{name:"Широчина"}).evaluate(async el => {
+          await WorkCalc.load();
+          await Promise.resolve();
+          if (el.value !== "713") throw Error("Stored value was not restored");
+        });
+        assert.equal(await vector.evaluate(svg=>Math.round(svg.getBoundingClientRect().height)),Math.round(measure.bounds[1]));
+        await page.goBack();
+        await dialog.waitFor({state:"hidden"});
+        await entries.getByRole("button",{name:"Дълъг технически документ",exact:true}).waitFor();
       } finally { await context.close(); }
     });
   } finally { await browser.close(); }

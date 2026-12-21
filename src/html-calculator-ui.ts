@@ -1,7 +1,8 @@
-import { HTMLCalculatorError, readHTMLSource, validateHTMLValues } from "./html-calculator-format.js";
+import { externalHTMLLink, HTMLCalculatorError, readHTMLSource, validateHTMLValues } from "./html-calculator-format.js";
 import type { HTMLValues } from "./html-calculator-format.js";
-import { LibraryError, readHTMLCalculator, saveHTMLCalculator, saveHTMLCalculatorValues } from "./storage.js";
+import { LibraryError, listEntries, readHTMLCalculator, saveHTMLCalculator, saveHTMLCalculatorValues } from "./storage.js";
 import type { Entry } from "./storage.js";
+import type { LibraryPosition } from "./calculator-ui.js";
 
 type Session = {
   source: string;
@@ -11,15 +12,20 @@ type Session = {
   values: HTMLValues;
 };
 
-export function setupHTMLCalculators(
-  database: IDBDatabase, folder: () => string | null, refresh: () => Promise<void>,
-): (entry: Entry) => Promise<void> {
+type HTMLNavigation = {
+  folder: () => string | null;
+  refresh: () => Promise<void>;
+  position: () => LibraryPosition;
+  restore: (position: LibraryPosition) => void;
+};
+
+export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavigation): (entry: Entry) => Promise<void> {
   const panel = document.querySelector<HTMLDialogElement>("#html-dialog")!;
   const title = document.querySelector<HTMLHeadingElement>("#html-title")!;
   const box = document.querySelector<HTMLDivElement>("#html-content")!;
   const status = document.querySelector<HTMLParagraphElement>("#html-status")!;
   const back = document.querySelector<HTMLButtonElement>("#html-close")!;
-  const full = document.querySelector<HTMLButtonElement>("#html-full")!;
+  const external = document.querySelector<HTMLAnchorElement>("#html-external")!;
   const footer = document.querySelector<HTMLFormElement>("#html-preview-actions")!;
   const name = document.querySelector<HTMLInputElement>("#html-name")!;
   const save = document.querySelector<HTMLButtonElement>("#html-save")!;
@@ -36,7 +42,9 @@ export function setupHTMLCalculators(
   let generation = 0;
   let focus: HTMLElement | null = null;
   let ready = false;
+  let linkPort: MessagePort | undefined;
   let initializing: Promise<unknown> | undefined;
+  let libraryPosition: LibraryPosition | undefined;
 
   function report(error: unknown): void {
     const target = panel.open ? status : libraryStatus;
@@ -55,12 +63,37 @@ export function setupHTMLCalculators(
     });
   }
 
+  function openExternalLink(address: unknown): void {
+    const url = externalHTMLLink(address);
+    if (!url || !panel.open || !current) return;
+    flush();
+    external.hidden = true;
+    // Some mobile browsers do not transfer transient activation across
+    // postMessage. Offer a native host link when a new tab cannot be opened.
+    if (navigator.userActivation?.isActive) {
+      const tab = window.open("about:blank", "_blank");
+      if (tab) {
+        try {
+          tab.opener = null;
+          tab.location.replace(url.href);
+          return;
+        } catch { tab.close(); }
+      }
+    }
+    external.href = url.href;
+    external.textContent = `Отвори ${url.host} в браузър`;
+    external.hidden = false;
+    external.focus({ preventScroll: true });
+  }
+  external.addEventListener("click", () => { flush(); });
   const namespace = "workcalc-html-v1";
   window.addEventListener("message", event => {
     if (!frame || !current || event.source !== frame.contentWindow || event.origin !== "null" ||
       !event.data || typeof event.data !== "object") return;
-    if (event.data.type === namespace + ":ready" && !ready) {
+    if (event.data.type === namespace + ":ready" && !ready && event.ports.length === 1) {
       ready = true;
+      const port = linkPort = event.ports[0];
+      port.onmessage = ({ data }) => { if (linkPort === port) openExternalLink(data); };
       frame.contentWindow!.postMessage({ type: namespace + ":state", values: current.values, saved: !!current.id }, "*");
     } else if (event.data.type === namespace + ":save" && ready && current.id) {
       try {
@@ -76,12 +109,15 @@ export function setupHTMLCalculators(
   function reset(): void {
     generation++;
     ready = false;
+    linkPort?.close();
+    linkPort = undefined;
+    external.hidden = true;
+    external.removeAttribute("href");
     current = undefined;
+    libraryPosition = undefined;
     frame = undefined;
     box.replaceChildren();
-    footer.hidden = full.hidden = true;
-    panel.classList.remove("html-fullscreen");
-    full.setAttribute("aria-pressed", "false");
+    footer.hidden = true;
     status.textContent = "";
   }
 
@@ -101,20 +137,26 @@ export function setupHTMLCalculators(
       frame = undefined;
       while (writing || pending) { flush(); await writing; }
     } finally {
+      const position = libraryPosition;
       reset();
       panel.close();
       busy = false;
-      focus?.focus({ preventScroll: true });
+      if (position) navigation.restore(position);
+      else focus?.focus({ preventScroll: true });
     }
   }
 
-  back.onclick = () => { void close(); };
-  panel.addEventListener("cancel", event => { event.preventDefault(); void close(); });
-  full.onclick = () => {
-    const showing = panel.classList.toggle("html-fullscreen");
-    full.textContent = showing ? "Нормален изглед" : "Цял екран";
-    full.setAttribute("aria-pressed", String(showing));
-  };
+  function routeId(): string | undefined {
+    const route = history.state;
+    return route?.workcalcHTML === true && typeof route.id === "string" ? route.id : undefined;
+  }
+  function backToLibrary(): void {
+    if (busy) return;
+    if (routeId()) history.back();
+    else void close();
+  }
+  back.onclick = backToLibrary;
+  panel.addEventListener("cancel", event => { event.preventDefault(); backToLibrary(); });
 
   function preview(session: Session, heading: string): void {
     current = session;
@@ -130,14 +172,15 @@ export function setupHTMLCalculators(
       if (frame !== displayed) return;
       if (loaded) {
         frame = undefined;
+        linkPort?.close();
+        linkPort = undefined;
+        external.hidden = true;
         displayed.remove();
         status.textContent = "HTML калкулаторът опита да напусне изолирания изглед.";
       }
       loaded = true;
     });
     frame.srcdoc = session.prepare.document;
-    full.textContent = "Цял екран";
-    full.hidden = false;
     footer.hidden = !!session.id;
     show(heading);
     box.replaceChildren(frame);
@@ -172,7 +215,7 @@ export function setupHTMLCalculators(
     const input = file.files?.[0];
     file.value = "";
     if (!input || panel.open || initializing) return;
-    const parentId = folder();
+    const parentId = navigation.folder();
     reset();
     show("Импортирай HTML");
     initializing = importPreview(input, parentId).finally(() => { initializing = undefined; });
@@ -182,7 +225,7 @@ export function setupHTMLCalculators(
     if (panel.open || initializing) return;
     reset();
     show("Постави HTML");
-    const parentId = folder();
+    const parentId = navigation.folder();
     const label = document.createElement("label");
     label.textContent = "HTML код";
     const source = document.createElement("textarea");
@@ -209,16 +252,21 @@ export function setupHTMLCalculators(
       reset();
       panel.close();
       focus?.focus({ preventScroll: true });
-      await refresh();
+      await navigation.refresh();
       libraryStatus.textContent = "HTML калкулаторът е запазен.";
     } catch (error) { report(error); }
     finally { save.disabled = busy = false; }
   };
 
-  pick.disabled = paste.disabled = false;
-  return async entry => {
+  async function openEntry(entry: Entry, push: boolean): Promise<void> {
     if (panel.open || initializing) return;
     reset();
+    if (push) {
+      const url = new URL(location.href);
+      url.hash = `html=${encodeURIComponent(entry.id)}`;
+      libraryPosition = navigation.position();
+      history.pushState({ workcalcHTML: true, id: entry.id, position: libraryPosition }, "", url);
+    } else libraryPosition = history.state?.position;
     show(entry.name);
     const attempt = generation;
     initializing = (async () => {
@@ -231,5 +279,26 @@ export function setupHTMLCalculators(
     try { await initializing; }
     catch (error) { if (attempt === generation) report(error); }
     finally { initializing = undefined; }
-  };
+  }
+  async function restoreRoute(): Promise<void> {
+    const id = routeId();
+    if (!id) { if (panel.open) await close(); return; }
+    if (current?.id === id || panel.open) return;
+    try {
+      await initializing?.catch(() => undefined);
+      if (routeId() !== id) return;
+      const entry = (await listEntries(database)).find(row => row.id === id && row.kind === "html");
+      if (routeId() !== id) return;
+      if (entry) await openEntry(entry, false);
+      else {
+        const url = new URL(location.href);
+        url.hash = "";
+        history.replaceState(null, "", url);
+      }
+    } catch (error) { report(error); }
+  }
+  window.addEventListener("popstate", () => { void restoreRoute(); });
+  if (routeId()) void restoreRoute();
+  pick.disabled = paste.disabled = false;
+  return entry => openEntry(entry, true);
 }

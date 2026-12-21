@@ -792,27 +792,27 @@ body.calculator-screen-open > main { display: none; }
 .diagram-fullscreen .diagram-canvas:active { cursor: grabbing; }
 
 #html-dialog {
-  width: min(58rem, calc(100% - 1rem));
-  max-width: none;
-  padding: .8rem;
-}
-#html-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: .5rem; }
-#html-dialog.html-fullscreen {
-  margin: 0;
+  position: fixed;
   inset: 0;
+  margin: 0;
   width: 100%;
+  max-width: none;
   height: 100dvh;
   max-height: 100dvh;
+  overflow: hidden;
+  border: 0;
   border-radius: 0;
   padding: max(.6rem, env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right))
     max(.6rem, env(safe-area-inset-bottom)) max(.6rem, env(safe-area-inset-left));
 }
+#html-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: .5rem; }
 .html-toolbar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .html-toolbar h2 { flex: 1 1 9rem; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 #html-content { min-height: 0; overflow: auto; }
+#html-content:has(iframe) { overflow: hidden; }
 #html-content textarea { display: block; width: 100%; margin: .35rem 0; font: inherit; }
-#html-content iframe { display: block; border: 0; width: 100%; height: 65dvh; }
-#html-dialog.html-fullscreen #html-content iframe { height: 100%; }
+#html-content iframe { display: block; border: 0; width: 100%; height: 100%; }
+#html-external { justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
 #html-status { margin: 0; }
 #html-status:empty { display: none; }
 #html-preview-actions { margin: 0; align-items: end; }

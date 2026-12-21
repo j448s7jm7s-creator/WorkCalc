@@ -5,6 +5,7 @@ import { registerPWA } from "./pwa.js";
 import { setupBackups } from "./backup-ui.js";
 import { openNote } from "./note-ui.js";
 import { setupCalculators } from "./calculator-ui.js";
+import type { LibraryPosition } from "./calculator-ui.js";
 import {
   children, editLibraryTags, readLibraryTags, createFolder, createNote, deleteEntry, duplicateNote, importPDFs, LibraryError, listEntries, moveEntries, openLibrary, readPDF, readThumbnail, renameEntry, saveThumbnail,
 } from "./storage.js";
@@ -459,10 +460,10 @@ async function load(): Promise<void> {
     search.disabled = false;
     zipButton.disabled = false;
     newNote.disabled = newCalculator.disabled = false;
-    calculators = setupCalculators(database, {
-      folder: () => current, refresh, openPDF: openDocument, move: id => moveDialog([id]),
+    const navigation = {
+      folder: () => current, refresh, openPDF: openDocument, move: (id: string) => moveDialog([id]),
       position: () => ({ folder: current, scroll: window.scrollY, query: search.value, tags: [...tagFilter] }),
-      restore: ({ folder, scroll, query, tags }) => {
+      restore: ({ folder, scroll, query, tags }: LibraryPosition) => {
         current = folder;
         search.value = query;
         tagFilter.clear();
@@ -473,8 +474,9 @@ async function load(): Promise<void> {
         // Keep the viewport after the browser finishes restoring its history entry.
         requestAnimationFrame(() => { if (!document.body.classList.contains("calculator-screen-open")) window.scrollTo(0, scroll); });
       },
-    });
-    openHTMLCalculator = setupHTMLCalculators(database, () => current, refresh);
+    };
+    calculators = setupCalculators(database, navigation);
+    openHTMLCalculator = setupHTMLCalculators(database, navigation);
     updateBackupReminder = setupBackups(database, () => entries.length > 0, refresh);
   } catch (error) {
     storageStatus.textContent = error instanceof LibraryError ? error.message : "Локалното хранилище не е достъпно.";
