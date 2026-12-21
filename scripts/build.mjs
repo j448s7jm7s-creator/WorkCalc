@@ -14,6 +14,7 @@ const publicAssets = [
   "formats/cabloxx-diagram.example.json", "formats/drill-diagram.example.json",
   "formats/cabloxx-rows.example.json", "formats/mixed-layout-rows.example.json",
   "formats/cabloxx-segmented.example.json",
+  "formats/drawer-distribution.example.json", "formats/formula-limit.example.json",
 ];
 
 await rm(dist, { recursive: true, force: true });

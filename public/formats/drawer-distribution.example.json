@@ -1,0 +1,2536 @@
+{
+  "format": "shopdraw-calculators",
+  "version": 1,
+  "calculators": [
+    {
+      "name": "Чела на чекмеджета — четири режима",
+      "parameters": [
+        {
+          "id": "mode",
+          "label": "Разпределение",
+          "default": 0,
+          "choices": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "choiceLabels": [
+            "Минимални",
+            "Равни",
+            "Пропорционални",
+            "Ръчни"
+          ]
+        },
+        {
+          "id": "opening",
+          "label": "Светла височина за челата",
+          "default": 650,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "fao",
+          "label": "Горно покриване FAo",
+          "default": 16,
+          "min": 0,
+          "max": 40,
+          "unit": "мм"
+        },
+        {
+          "id": "type1",
+          "label": "Чекмедже 1",
+          "default": 4,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "Без",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "manual1",
+          "label": "Ръчна височина 1",
+          "default": 280,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "type2",
+          "label": "Чекмедже 2",
+          "default": 3,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "Без",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "manual2",
+          "label": "Ръчна височина 2",
+          "default": 175,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "type3",
+          "label": "Чекмедже 3",
+          "default": 1,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "Без",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "manual3",
+          "label": "Ръчна височина 3",
+          "default": 145,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "type4",
+          "label": "Чекмедже 4",
+          "default": 0,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "Без",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "manual4",
+          "label": "Ръчна височина 4",
+          "default": 126,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        },
+        {
+          "id": "type5",
+          "label": "Чекмедже 5",
+          "default": 0,
+          "choices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "choiceLabels": [
+            "Без",
+            "N",
+            "M",
+            "K",
+            "E"
+          ]
+        },
+        {
+          "id": "manual5",
+          "label": "Ръчна височина 5",
+          "default": 126,
+          "min": 1,
+          "max": 2500,
+          "unit": "мм"
+        }
+      ],
+      "constants": [],
+      "tables": [
+        {
+          "id": "sizes",
+          "rows": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              104
+            ],
+            [
+              2,
+              126
+            ],
+            [
+              3,
+              164
+            ],
+            [
+              4,
+              227
+            ]
+          ]
+        }
+      ],
+      "formulas": [
+        {
+          "id": "deadZone",
+          "expression": {
+            "op": "add",
+            "args": [
+              37,
+              {
+                "ref": "fao"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active1",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "type1"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "first1",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "ref": "active1"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "count1",
+          "expression": {
+            "op": "add",
+            "args": [
+              0,
+              {
+                "ref": "active1"
+              }
+            ]
+          }
+        },
+        {
+          "id": "minimum1",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "table": "sizes",
+                "key": {
+                  "ref": "type1"
+                }
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "first1"
+                  },
+                  {
+                    "ref": "deadZone"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "minTotal1",
+          "expression": {
+            "op": "add",
+            "args": [
+              0,
+              {
+                "ref": "minimum1"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active2",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "type2"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "first2",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "count1"
+                  },
+                  0
+                ]
+              },
+              {
+                "ref": "active2"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "count2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "count1"
+              },
+              {
+                "ref": "active2"
+              }
+            ]
+          }
+        },
+        {
+          "id": "minimum2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "table": "sizes",
+                "key": {
+                  "ref": "type2"
+                }
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "first2"
+                  },
+                  {
+                    "ref": "deadZone"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "minTotal2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "minTotal1"
+              },
+              {
+                "ref": "minimum2"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active3",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "type3"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "first3",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "count2"
+                  },
+                  0
+                ]
+              },
+              {
+                "ref": "active3"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "count3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "count2"
+              },
+              {
+                "ref": "active3"
+              }
+            ]
+          }
+        },
+        {
+          "id": "minimum3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "table": "sizes",
+                "key": {
+                  "ref": "type3"
+                }
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "first3"
+                  },
+                  {
+                    "ref": "deadZone"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "minTotal3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "minTotal2"
+              },
+              {
+                "ref": "minimum3"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active4",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "type4"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "first4",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "count3"
+                  },
+                  0
+                ]
+              },
+              {
+                "ref": "active4"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "count4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "count3"
+              },
+              {
+                "ref": "active4"
+              }
+            ]
+          }
+        },
+        {
+          "id": "minimum4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "table": "sizes",
+                "key": {
+                  "ref": "type4"
+                }
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "first4"
+                  },
+                  {
+                    "ref": "deadZone"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "minTotal4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "minTotal3"
+              },
+              {
+                "ref": "minimum4"
+              }
+            ]
+          }
+        },
+        {
+          "id": "active5",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "type5"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "first5",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "count4"
+                  },
+                  0
+                ]
+              },
+              {
+                "ref": "active5"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "count5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "count4"
+              },
+              {
+                "ref": "active5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "minimum5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "table": "sizes",
+                "key": {
+                  "ref": "type5"
+                }
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "first5"
+                  },
+                  {
+                    "ref": "deadZone"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "minTotal5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "minTotal4"
+              },
+              {
+                "ref": "minimum5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "gap",
+          "expression": 3
+        },
+        {
+          "id": "gapTotal",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "gap"
+              },
+              {
+                "op": "max",
+                "args": [
+                  0,
+                  {
+                    "op": "sub",
+                    "args": [
+                      {
+                        "ref": "count5"
+                      },
+                      1
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "available",
+          "expression": {
+            "op": "max",
+            "args": [
+              0,
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "ref": "opening"
+                  },
+                  {
+                    "ref": "gapTotal"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "equalHeight",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "count5"
+                  },
+                  0
+                ]
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "available"
+                  },
+                  {
+                    "ref": "count5"
+                  }
+                ]
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "scaleFactor",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "minTotal5"
+                  },
+                  0
+                ]
+              },
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "ref": "available"
+                  },
+                  {
+                    "ref": "minTotal5"
+                  }
+                ]
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "height1",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "active1"
+                  },
+                  0
+                ]
+              },
+              0,
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "mode"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "ref": "minimum1"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "eq",
+                        "args": [
+                          {
+                            "ref": "mode"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "equalHeight"
+                      },
+                      {
+                        "if": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "mode"
+                              },
+                              2
+                            ]
+                          },
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "ref": "minimum1"
+                              },
+                              {
+                                "ref": "scaleFactor"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "manual1"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "y1",
+          "expression": {
+            "op": "add",
+            "args": [
+              0,
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "active1"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          0,
+                          0
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "end1",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "y1"
+              },
+              {
+                "ref": "height1"
+              }
+            ]
+          }
+        },
+        {
+          "id": "zone1",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "first1"
+              },
+              {
+                "op": "min",
+                "args": [
+                  {
+                    "ref": "deadZone"
+                  },
+                  {
+                    "ref": "height1"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "bad1",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "ref": "height1"
+                      },
+                      1e-06
+                    ]
+                  },
+                  {
+                    "ref": "minimum1"
+                  }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "invalid1",
+          "expression": {
+            "op": "add",
+            "args": [
+              0,
+              {
+                "ref": "bad1"
+              }
+            ]
+          }
+        },
+        {
+          "id": "height2",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "active2"
+                  },
+                  0
+                ]
+              },
+              0,
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "mode"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "ref": "minimum2"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "eq",
+                        "args": [
+                          {
+                            "ref": "mode"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "equalHeight"
+                      },
+                      {
+                        "if": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "mode"
+                              },
+                              2
+                            ]
+                          },
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "ref": "minimum2"
+                              },
+                              {
+                                "ref": "scaleFactor"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "manual2"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "y2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "end1"
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "active2"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "ref": "count1"
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "end2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "y2"
+              },
+              {
+                "ref": "height2"
+              }
+            ]
+          }
+        },
+        {
+          "id": "zone2",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "first2"
+              },
+              {
+                "op": "min",
+                "args": [
+                  {
+                    "ref": "deadZone"
+                  },
+                  {
+                    "ref": "height2"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "bad2",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "ref": "height2"
+                      },
+                      1e-06
+                    ]
+                  },
+                  {
+                    "ref": "minimum2"
+                  }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "invalid2",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "invalid1"
+              },
+              {
+                "ref": "bad2"
+              }
+            ]
+          }
+        },
+        {
+          "id": "height3",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "active3"
+                  },
+                  0
+                ]
+              },
+              0,
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "mode"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "ref": "minimum3"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "eq",
+                        "args": [
+                          {
+                            "ref": "mode"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "equalHeight"
+                      },
+                      {
+                        "if": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "mode"
+                              },
+                              2
+                            ]
+                          },
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "ref": "minimum3"
+                              },
+                              {
+                                "ref": "scaleFactor"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "manual3"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "y3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "end2"
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "active3"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "ref": "count2"
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "end3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "y3"
+              },
+              {
+                "ref": "height3"
+              }
+            ]
+          }
+        },
+        {
+          "id": "zone3",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "first3"
+              },
+              {
+                "op": "min",
+                "args": [
+                  {
+                    "ref": "deadZone"
+                  },
+                  {
+                    "ref": "height3"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "bad3",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "ref": "height3"
+                      },
+                      1e-06
+                    ]
+                  },
+                  {
+                    "ref": "minimum3"
+                  }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "invalid3",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "invalid2"
+              },
+              {
+                "ref": "bad3"
+              }
+            ]
+          }
+        },
+        {
+          "id": "height4",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "active4"
+                  },
+                  0
+                ]
+              },
+              0,
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "mode"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "ref": "minimum4"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "eq",
+                        "args": [
+                          {
+                            "ref": "mode"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "equalHeight"
+                      },
+                      {
+                        "if": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "mode"
+                              },
+                              2
+                            ]
+                          },
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "ref": "minimum4"
+                              },
+                              {
+                                "ref": "scaleFactor"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "manual4"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "y4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "end3"
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "active4"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "ref": "count3"
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "end4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "y4"
+              },
+              {
+                "ref": "height4"
+              }
+            ]
+          }
+        },
+        {
+          "id": "zone4",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "first4"
+              },
+              {
+                "op": "min",
+                "args": [
+                  {
+                    "ref": "deadZone"
+                  },
+                  {
+                    "ref": "height4"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "bad4",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "ref": "height4"
+                      },
+                      1e-06
+                    ]
+                  },
+                  {
+                    "ref": "minimum4"
+                  }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "invalid4",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "invalid3"
+              },
+              {
+                "ref": "bad4"
+              }
+            ]
+          }
+        },
+        {
+          "id": "height5",
+          "expression": {
+            "if": [
+              {
+                "op": "eq",
+                "args": [
+                  {
+                    "ref": "active5"
+                  },
+                  0
+                ]
+              },
+              0,
+              {
+                "if": [
+                  {
+                    "op": "eq",
+                    "args": [
+                      {
+                        "ref": "mode"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "ref": "minimum5"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "eq",
+                        "args": [
+                          {
+                            "ref": "mode"
+                          },
+                          1
+                        ]
+                      },
+                      {
+                        "ref": "equalHeight"
+                      },
+                      {
+                        "if": [
+                          {
+                            "op": "eq",
+                            "args": [
+                              {
+                                "ref": "mode"
+                              },
+                              2
+                            ]
+                          },
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "ref": "minimum5"
+                              },
+                              {
+                                "ref": "scaleFactor"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "manual5"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "y5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "end4"
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "active5"
+                  },
+                  {
+                    "if": [
+                      {
+                        "op": "gt",
+                        "args": [
+                          {
+                            "ref": "count4"
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "ref": "gap"
+                      },
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "end5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "y5"
+              },
+              {
+                "ref": "height5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "zone5",
+          "expression": {
+            "op": "mul",
+            "args": [
+              {
+                "ref": "first5"
+              },
+              {
+                "op": "min",
+                "args": [
+                  {
+                    "ref": "deadZone"
+                  },
+                  {
+                    "ref": "height5"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "bad5",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "op": "add",
+                    "args": [
+                      {
+                        "ref": "height5"
+                      },
+                      1e-06
+                    ]
+                  },
+                  {
+                    "ref": "minimum5"
+                  }
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "invalid5",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "invalid4"
+              },
+              {
+                "ref": "bad5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "remaining",
+          "expression": {
+            "op": "sub",
+            "args": [
+              {
+                "ref": "opening"
+              },
+              {
+                "ref": "end5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "free",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "remaining"
+                  },
+                  1e-06
+                ]
+              },
+              {
+                "ref": "remaining"
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "overflow",
+          "expression": {
+            "if": [
+              {
+                "op": "lt",
+                "args": [
+                  {
+                    "ref": "remaining"
+                  },
+                  -1e-06
+                ]
+              },
+              {
+                "op": "sub",
+                "args": [
+                  0,
+                  {
+                    "ref": "remaining"
+                  }
+                ]
+              },
+              0
+            ]
+          }
+        },
+        {
+          "id": "hasFree",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "free"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "hasOverflow",
+          "expression": {
+            "if": [
+              {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "overflow"
+                  },
+                  0
+                ]
+              },
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "diagramBottom",
+          "expression": {
+            "op": "max",
+            "args": [
+              {
+                "ref": "opening"
+              },
+              {
+                "ref": "end5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "labelY",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "diagramBottom"
+              },
+              19
+            ]
+          }
+        },
+        {
+          "id": "viewHeight",
+          "expression": {
+            "op": "add",
+            "args": [
+              {
+                "ref": "diagramBottom"
+              },
+              55
+            ]
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "needed",
+          "ref": "end5",
+          "label": "Заета височина",
+          "unit": "мм",
+          "decimals": 2
+        },
+        {
+          "id": "spare",
+          "ref": "free",
+          "label": "Остатък",
+          "unit": "мм",
+          "decimals": 2
+        },
+        {
+          "id": "excess",
+          "ref": "overflow",
+          "label": "Превишение",
+          "unit": "мм",
+          "decimals": 2
+        },
+        {
+          "id": "below",
+          "ref": "invalid5",
+          "label": "Чела под минималната височина"
+        },
+        {
+          "id": "reserve",
+          "ref": "deadZone",
+          "label": "Зона в първото активно чело",
+          "unit": "мм",
+          "decimals": 2
+        }
+      ],
+      "layout": [
+        {
+          "kind": "text",
+          "text": "Демонстрационни минимуми за N, M, K и E. Между активните чела има по 3 мм. Първото активно чело включва зоната 37 + FAo."
+        },
+        {
+          "kind": "input",
+          "ref": "mode",
+          "control": "segmented"
+        },
+        {
+          "kind": "row",
+          "gap": 8,
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "opening"
+              },
+              "minWidth": 126,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "fao"
+              },
+              "minWidth": 126,
+              "label": "above"
+            }
+          ]
+        },
+        {
+          "kind": "row",
+          "gap": 6,
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "type1"
+              },
+              "minWidth": 58,
+              "label": "above",
+              "control": "select"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "type2"
+              },
+              "minWidth": 58,
+              "label": "above",
+              "control": "select"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "type3"
+              },
+              "minWidth": 58,
+              "label": "above",
+              "control": "select"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "type4"
+              },
+              "minWidth": 58,
+              "label": "above",
+              "control": "select"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "type5"
+              },
+              "minWidth": 58,
+              "label": "above",
+              "control": "select"
+            }
+          ]
+        },
+        {
+          "kind": "text",
+          "text": "Ръчните стойности задават крайната височина на челото. Използват се само за избраните чекмеджета.",
+          "when": {
+            "ref": "mode",
+            "equals": 3
+          }
+        },
+        {
+          "kind": "row",
+          "gap": 8,
+          "items": [
+            {
+              "item": {
+                "kind": "input",
+                "ref": "manual1"
+              },
+              "minWidth": 126,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "manual2"
+              },
+              "minWidth": 126,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "manual3"
+              },
+              "minWidth": 126,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "manual4"
+              },
+              "minWidth": 126,
+              "label": "above"
+            },
+            {
+              "item": {
+                "kind": "input",
+                "ref": "manual5"
+              },
+              "minWidth": 126,
+              "label": "above"
+            }
+          ],
+          "when": {
+            "ref": "mode",
+            "equals": 3
+          }
+        },
+        {
+          "kind": "diagram",
+          "title": "Разпределение на челата",
+          "description": "Оранжево: 37 + FAo. Червено чело: под минимума. Червено под отвора: превишение.",
+          "viewBox": {
+            "x": -49,
+            "y": -12,
+            "width": 335,
+            "height": {
+              "ref": "viewHeight"
+            }
+          },
+          "elements": [
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": 0,
+              "width": 240,
+              "height": {
+                "ref": "opening"
+              },
+              "fill": "surface"
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "end5"
+              },
+              "width": 240,
+              "height": {
+                "ref": "free"
+              },
+              "fill": "green",
+              "opacity": 0.24,
+              "when": {
+                "ref": "hasFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y1"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height1"
+              },
+              "fill": "blue",
+              "opacity": 0.24,
+              "when": {
+                "ref": "active1",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y1"
+              },
+              "width": 240,
+              "height": {
+                "ref": "zone1"
+              },
+              "fill": "orange",
+              "opacity": 0.55,
+              "when": {
+                "ref": "first1",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y1"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height1"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.4,
+              "when": {
+                "ref": "bad1",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                240,
+                {
+                  "ref": "y1"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "end1"
+                }
+              ],
+              "offset": 19,
+              "when": {
+                "ref": "active1",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y2"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height2"
+              },
+              "fill": "blue",
+              "opacity": 0.24,
+              "when": {
+                "ref": "active2",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y2"
+              },
+              "width": 240,
+              "height": {
+                "ref": "zone2"
+              },
+              "fill": "orange",
+              "opacity": 0.55,
+              "when": {
+                "ref": "first2",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y2"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height2"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.4,
+              "when": {
+                "ref": "bad2",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                240,
+                {
+                  "ref": "y2"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "end2"
+                }
+              ],
+              "offset": 19,
+              "when": {
+                "ref": "active2",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y3"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height3"
+              },
+              "fill": "blue",
+              "opacity": 0.24,
+              "when": {
+                "ref": "active3",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y3"
+              },
+              "width": 240,
+              "height": {
+                "ref": "zone3"
+              },
+              "fill": "orange",
+              "opacity": 0.55,
+              "when": {
+                "ref": "first3",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y3"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height3"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.4,
+              "when": {
+                "ref": "bad3",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                240,
+                {
+                  "ref": "y3"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "end3"
+                }
+              ],
+              "offset": 19,
+              "when": {
+                "ref": "active3",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y4"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height4"
+              },
+              "fill": "blue",
+              "opacity": 0.24,
+              "when": {
+                "ref": "active4",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y4"
+              },
+              "width": 240,
+              "height": {
+                "ref": "zone4"
+              },
+              "fill": "orange",
+              "opacity": 0.55,
+              "when": {
+                "ref": "first4",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y4"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height4"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.4,
+              "when": {
+                "ref": "bad4",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                240,
+                {
+                  "ref": "y4"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "end4"
+                }
+              ],
+              "offset": 19,
+              "when": {
+                "ref": "active4",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y5"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height5"
+              },
+              "fill": "blue",
+              "opacity": 0.24,
+              "when": {
+                "ref": "active5",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y5"
+              },
+              "width": 240,
+              "height": {
+                "ref": "zone5"
+              },
+              "fill": "orange",
+              "opacity": 0.55,
+              "when": {
+                "ref": "first5",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "y5"
+              },
+              "width": 240,
+              "height": {
+                "ref": "height5"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.4,
+              "when": {
+                "ref": "bad5",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                240,
+                {
+                  "ref": "y5"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "end5"
+                }
+              ],
+              "offset": 19,
+              "when": {
+                "ref": "active5",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "rect",
+              "x": 0,
+              "y": {
+                "ref": "opening"
+              },
+              "width": 240,
+              "height": {
+                "ref": "overflow"
+              },
+              "fill": "red",
+              "stroke": "red",
+              "opacity": 0.55,
+              "when": {
+                "ref": "hasOverflow",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "line",
+              "from": [
+                0,
+                {
+                  "ref": "opening"
+                }
+              ],
+              "to": [
+                240,
+                {
+                  "ref": "opening"
+                }
+              ],
+              "stroke": "ink",
+              "dashed": true
+            },
+            {
+              "kind": "dimension",
+              "axis": "y",
+              "from": [
+                0,
+                0
+              ],
+              "to": [
+                0,
+                {
+                  "ref": "opening"
+                }
+              ],
+              "offset": -24
+            },
+            {
+              "kind": "text",
+              "x": 120,
+              "y": {
+                "ref": "labelY"
+              },
+              "text": {
+                "value": {
+                  "ref": "free"
+                },
+                "prefix": "Остатък: ",
+                "suffix": " мм"
+              },
+              "fill": "green",
+              "when": {
+                "ref": "hasFree",
+                "equals": 1
+              }
+            },
+            {
+              "kind": "text",
+              "x": 120,
+              "y": {
+                "ref": "labelY"
+              },
+              "text": {
+                "value": {
+                  "ref": "overflow"
+                },
+                "prefix": "Превишение: ",
+                "suffix": " мм"
+              },
+              "fill": "red",
+              "when": {
+                "ref": "hasOverflow",
+                "equals": 1
+              }
+            }
+          ]
+        },
+        {
+          "kind": "result",
+          "ref": "needed"
+        },
+        {
+          "kind": "result",
+          "ref": "spare"
+        },
+        {
+          "kind": "result",
+          "ref": "excess"
+        },
+        {
+          "kind": "result",
+          "ref": "below"
+        },
+        {
+          "kind": "result",
+          "ref": "reserve"
+        }
+      ]
+    }
+  ]
+}

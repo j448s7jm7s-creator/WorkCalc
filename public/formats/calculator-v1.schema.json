@@ -586,7 +586,7 @@
             "$ref": "#/$defs/formula"
           },
           "minItems": 0,
-          "maxItems": 64
+          "maxItems": 256
         },
         "results": {
           "type": "array",

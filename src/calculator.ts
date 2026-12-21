@@ -50,6 +50,10 @@ export type Calculator = {
 
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,47}$/u;
 const MAX_BATCH = 32;
+export const MAX_FORMULAS = 256;
+export const MAX_PARAMETERS = 40;
+export const MAX_RESULTS = 40;
+const MAX_EXPRESSION_NODES = MAX_FORMULAS * 32;
 
 function object(value: unknown, path: string, required: string[], optional: string[] = []): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid(path, "очаква се обект");
@@ -99,7 +103,7 @@ export function validateCalculator(value: unknown): Calculator {
     return key;
   }
 
-  for (const item of array(shape.parameters, "parameters", 0, 40)) {
+  for (const item of array(shape.parameters, "parameters", 0, MAX_PARAMETERS)) {
     const row = object(item, "parameters", ["id", "label", "default"], ["unit", "min", "max", "step", "abbreviation", "choices", "choiceLabels", "locked", "style", "activeWhen", "choiceRules"]);
     const key = declare(row.id, "parameters", references);
     label(row, key);
@@ -153,13 +157,13 @@ export function validateCalculator(value: unknown): Calculator {
       number(output, key);
     }
   }
-  const formulas = array(shape.formulas, "formulas", 0, 64).map(item => {
+  const formulas = array(shape.formulas, "formulas", 0, MAX_FORMULAS).map(item => {
     const row = object(item, "formulas", ["id", "expression"]);
     return { key: declare(row.id, "formulas", references), expression: row.expression };
   });
   let nodes = 0;
   function checkExpression(raw: unknown, path: string, refs: Set<string>, depth = 1): void {
-    if (++nodes > 2048 || depth > 24) invalid(path, "формулите са твърде сложни");
+    if (++nodes > MAX_EXPRESSION_NODES || depth > 24) invalid(path, "формулите са твърде сложни");
     if (typeof raw === "number") {
       number(raw, path);
       return;
@@ -208,7 +212,7 @@ export function validateCalculator(value: unknown): Calculator {
   }
   formulas.forEach(({ key }) => visit(key));
 
-  for (const item of array(shape.results, "results", 0, 40)) {
+  for (const item of array(shape.results, "results", 0, MAX_RESULTS)) {
     const row = object(item, "results", ["id", "label", "ref"], ["unit", "decimals", "abbreviation", "hidden", "labelStyle", "valueStyle", "combined"]);
     const key = id(row.id, "results");
     for (const style of ["labelStyle", "valueStyle"]) if (Object.hasOwn(row, style) && !validDocumentStyle(row[style])) invalid(key, "невалиден стил");

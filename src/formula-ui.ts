@@ -7,6 +7,7 @@ import { linkedFields, linkedGroup, linkedValues } from "./linked-inputs.js";
 import { showStyle, styleEditor } from "./document-style-ui.js";
 import { CalculatorSession } from "./calculator-session.js";
 import { expressionText } from "./calculator-expression.js";
+import { MAX_FORMULAS, MAX_PARAMETERS, MAX_RESULTS } from "./calculator.js";
 import type { Calculator, Parameter } from "./calculator.js";
 import { parseDecimal, resultDescription } from "./calculator-display.js";
 import { addFormulaRow, applyFormulaRows, assertUnused, compileFormula, dependsOn, ensureFormulaResult, formulaReferences, formulaRows, freshFormulaId, signs } from "./formula-builder.js";
@@ -48,6 +49,7 @@ function tokenRef(token: Token): string | undefined {
 export function formulaEditor(
   definition: Calculator | undefined,
   report: (error: unknown) => void,
+  combinedCount = () => 0,
 ): { element: HTMLElement; build: () => Calculator } {
   const draft: Calculator = structuredClone(definition ?? {
     name: "", parameters: [], constants: [], tables: [], formulas: [], results: [],
@@ -56,7 +58,9 @@ export function formulaEditor(
   const added = new Set<string>();
   const typed = new Map<string, string>();
   let reordered = false;
+  const outputCount = () => rows.filter(row => row.result).length + combinedCount();
   function newNumber(): Token {
+    if (draft.parameters.length >= MAX_PARAMETERS) return { expression: NaN };
     const id = freshFormulaId("field");
     draft.parameters.push({ id, label: "Число", default: NaN });
     added.add(id);
@@ -65,6 +69,7 @@ export function formulaEditor(
   function newRow(): FormulaRow {
     const row = addFormulaRow(rows, draft);
     row.tokens.push(newNumber());
+    if (outputCount() >= MAX_RESULTS) delete row.result;
     rows.push(row);
     return row;
   }
@@ -329,7 +334,8 @@ export function formulaEditor(
         let focus: number | undefined;
         const blank = (item: Token | undefined) => {
           const id = item && tokenRef(item);
-          return !!id && added.has(id) && !Number.isFinite(parameter(id)?.default);
+          return (!!id && added.has(id) && !Number.isFinite(parameter(id)?.default)) ||
+            (typeof item === "object" && Number.isNaN(item.expression));
         };
         if (chosen !== undefined) {
           items[chosen] = next;
@@ -364,7 +370,7 @@ export function formulaEditor(
         renderTokens(focus);
       }
 
-      function renderTokens(focus?: number): void {
+      function renderTokens(focus?: number, refresh = true): void {
         tokens.replaceChildren();
         row.tokens.forEach((token, tokenIndex) => {
           const line = document.createElement("div");
@@ -398,6 +404,7 @@ export function formulaEditor(
             if (field || constant || literal !== undefined) {
               const explanation = input(`Пояснение ${tokenIndex + 1}`, field?.label === "Число" ? "" : field?.label ?? constant?.id ?? "");
               explanation.placeholder = "Пояснение";
+              explanation.disabled = !field && draft.parameters.length >= MAX_PARAMETERS;
               explanation.onfocus = () => { focusedOperand = tokenIndex; };
               const existing = field?.default ?? constant?.value ?? literal!;
               const number = input(`Число ${tokenIndex + 1}`,
@@ -437,7 +444,10 @@ export function formulaEditor(
                 const currentConstant = draft.constants.find(item => item.id === id);
                 if (currentField) currentField.default = value;
                 else if (currentConstant) currentConstant.value = value;
-                else {
+                else if (draft.parameters.length >= MAX_PARAMETERS) {
+                  row.tokens[tokenIndex] = { expression: value };
+                  refreshStructure();
+                } else {
                   id = freshFormulaId("field");
                   draft.parameters.push({ id, label: "Число", default: value });
                   added.add(id);
@@ -453,7 +463,6 @@ export function formulaEditor(
                   });
                 }
                 if (id) { session.setInput(id, value); updateResults(); }
-                else refreshStructure();
               };
               line.append(explanation, number, remove);
               if (field) {
@@ -477,8 +486,10 @@ export function formulaEditor(
           }
           tokens.append(line);
         });
-        refreshStructure();
-        renderOtherFields();
+        if (refresh) {
+          refreshStructure();
+          renderOtherFields();
+        }
       }
 
       const keypadButtons = signs.map(sign => button(sign, () => modify(sign, selected !== undefined)));
@@ -486,7 +497,16 @@ export function formulaEditor(
       outputLine.className = "formula-output";
       const description = input(`Пояснение на резултат ${index + 1}`, resultName(row));
       description.placeholder = `Резултат ${index + 1}`;
-      description.oninput = () => { ensureFormulaResult(row).label = description.value.trim() || "Резултат"; updateResults(); };
+      function mayAddOutput(): boolean {
+        if (row.result || outputCount() < MAX_RESULTS) return true;
+        report(new CalculatorError(`Могат да се покажат до ${MAX_RESULTS} резултата.`));
+        return false;
+      }
+      description.oninput = () => {
+        if (!mayAddOutput()) { description.value = ""; return; }
+        ensureFormulaResult(row).label = description.value.trim() || "Резултат";
+        updateResults();
+      };
       const output = document.createElement("output");
       output.setAttribute("aria-label", `Резултат ${index + 1}`);
       outputLine.append(description, output);
@@ -497,6 +517,7 @@ export function formulaEditor(
         ["valueStyle", "Форматиране на стойността", output],
       ] as const) {
         outputLine.append(styleEditor(title, row.result?.[key], style => {
+          if (style && !mayAddOutput()) return;
           if (style) ensureFormulaResult(row)[key] = style;
           else if (row.result) delete row.result[key];
           showStyle(element, style);
@@ -514,23 +535,9 @@ export function formulaEditor(
       summary.textContent = "⋯";
       summary.setAttribute("aria-label", "Още действия за формулата");
       const menu = document.createElement("div");
-      const inputs = [
-        ...draft.parameters.filter(field => Number.isFinite(field.default)).map(field => field.id),
-        ...draft.constants.map(field => field.id),
-      ];
-      for (const id of inputs) menu.append(button(`Вмъкни число · ${fieldName(id)}`, () => {
-        modify(ref(id));
-        options.open = false;
-      }));
-      const graph = new Map(rows.map(item => [item.id, item.tokens]));
-      for (const [position, previous] of rows.slice(0, index).entries()) {
-        if (dependsOn(graph, previous.id, row.id)) continue;
-        const target = previous.id;
-        menu.append(button(`Вмъкни резултат · ${resultName(previous) || `Формула ${position + 1}`}`, () => {
-          modify(ref(target));
-          options.open = false;
-        }));
-      }
+      const reusable = document.createElement("div");
+      reusable.style.display = "contents";
+      menu.append(reusable);
       for (const [direction, wording] of [[-1, "наляво"], [1, "надясно"]] as const) {
         menu.append(button(`Премести избрания елемент ${wording}`, () => {
           const index = selected ?? focusedOperand;
@@ -549,8 +556,10 @@ export function formulaEditor(
       const visibility = document.createElement("label");
       const visible = document.createElement("input");
       visible.type = "checkbox";
-      visible.checked = !row.result?.hidden;
-      visible.onchange = () => { ensureFormulaResult(row).hidden = !visible.checked; };
+      visible.onchange = () => {
+        if (mayAddOutput()) ensureFormulaResult(row).hidden = !visible.checked;
+        else visible.checked = false;
+      };
       visibility.append(visible, " Показвай резултата");
       menu.append(visibility);
       for (const [shift, label] of [[-1, "Премести нагоре"], [1, "Премести надолу"]] as const) {
@@ -568,18 +577,26 @@ export function formulaEditor(
         } catch (error) { report(error); }
       }));
       options.append(summary, menu);
-      // Refresh editable choices when the menu is opened, without disturbing input focus.
+      // Build the reference choices only for the open menu.
       options.addEventListener("toggle", () => {
+        reusable.replaceChildren();
         if (!options.open) return;
-        for (const item of menu.querySelectorAll("[data-new-reuse]")) item.remove();
-        for (const field of draft.parameters) {
-          if (inputs.includes(field.id) || !Number.isFinite(field.default)) continue;
-          const item = button(`Вмъкни число · ${fieldName(field.id)}`, () => {
-            modify(ref(field.id));
+        visible.checked = !!row.result && !row.result.hidden;
+        const inputs = [
+          ...draft.parameters.filter(field => Number.isFinite(field.default)).map(field => field.id),
+          ...draft.constants.map(field => field.id),
+        ];
+        for (const id of inputs) reusable.append(button(`Вмъкни число · ${fieldName(id)}`, () => {
+          modify(ref(id));
+          options.open = false;
+        }));
+        const graph = new Map(rows.map(item => [item.id, item.tokens]));
+        for (const [position, previous] of rows.slice(0, index).entries()) {
+          if (dependsOn(graph, previous.id, row.id)) continue;
+          reusable.append(button(`Вмъкни резултат · ${resultName(previous) || `Формула ${position + 1}`}`, () => {
+            modify(ref(previous.id));
             options.open = false;
-          });
-          item.dataset.newReuse = "";
-          menu.prepend(item);
+          }));
         }
       });
       const heading = document.createElement("header");
@@ -588,9 +605,14 @@ export function formulaEditor(
       heading.append(number, options);
       section.append(heading, tokens, toolbar, expression, outputLine);
       sheets.append(section);
-      renderTokens();
+      renderTokens(undefined, false);
     }
-    sheets.append(button("Добави формула", () => { newRow(); render(); }, "Добави формула"));
+    const references = new Set(rows.flatMap(row => [...formulaReferences(row.tokens)]));
+    const atLimit = rows.filter(row => !isDirectResult(row) || references.has(row.id)).length >= MAX_FORMULAS;
+    const add = button("Добави формула", () => { newRow(); render(); }, "Добави формула");
+    add.disabled = atLimit;
+    if (atLimit) add.title = `Максимум ${MAX_FORMULAS} формули`;
+    sheets.append(add);
     refreshStructure();
     renderOtherFields();
     renderLinkedGroups();

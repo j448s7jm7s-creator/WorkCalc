@@ -755,9 +755,9 @@ export function setupCalculators(database: IDBDatabase, navigation: LibraryNavig
       delete draft.layout;
       draft.results = draft.results.filter(row => !row.combined);
     }
-    const editor = formulaEditor(draft, report);
-    let order = original?.layout;
     let combined = original?.results.filter(row => row.combined) ?? [];
+    const editor = formulaEditor(draft, report, () => combined.length);
+    let order = original?.layout;
     function withCombined(definition: Calculator): Calculator {
       return { ...definition, results: [...definition.results.filter(row => !row.combined), ...combined] };
     }
