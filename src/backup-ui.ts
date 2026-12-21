@@ -130,7 +130,7 @@ export function setupBackups(database: IDBDatabase, hasEntries: () => boolean, r
       } else if (data.type === "preview") {
         const { summary } = data;
         replaces = data.replaces;
-        preview.textContent = `${formatDate.format(new Date(summary.date))} · ${summary.folders} папки · ${summary.pdfs} PDF · ${summary.calculators} калк. · ${summary.notes} бел. · ${new Intl.NumberFormat("bg").format(summary.size)} B`;
+        preview.textContent = `${formatDate.format(new Date(summary.date))} · ${summary.folders} папки · ${summary.pdfs} PDF · ${summary.calculators} калк.${summary.html ? ` · ${summary.html} HTML` : ""} · ${summary.notes} бел. · ${new Intl.NumberFormat("bg").format(summary.size)} B`;
         confirmation.hidden = false;
         replaceLabel.hidden = before.hidden = !replaces;
         ready = true;

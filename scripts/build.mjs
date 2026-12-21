@@ -15,6 +15,7 @@ const publicAssets = [
   "formats/cabloxx-rows.example.json", "formats/mixed-layout-rows.example.json",
   "formats/cabloxx-segmented.example.json",
   "formats/drawer-distribution.example.json", "formats/formula-limit.example.json",
+  "examples/drawer-fronts.html", "examples/drilling-canvas.htm",
 ];
 
 await rm(dist, { recursive: true, force: true });
@@ -28,9 +29,9 @@ await writeFile(index, html.replace("__APP_VERSION__", version).replace("__PREVI
 await writeFile(new URL("version.json", dist), JSON.stringify({ version }) + "\n");
 
 for (const file of await readdir(new URL("src/", root))) {
-  if (!file.endsWith(".ts") || file === "calculator-math.ts") continue;
+  if (!file.endsWith(".ts") || ["calculator-math.ts", "html-calculator-sandbox.ts"].includes(file)) continue;
   const source = await readFile(new URL(`src/${file}`, root), "utf8");
-  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-calculator-attachments"') : source;
+  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-html-290"') : source;
   await writeFile(new URL(file.replace(/\.ts$/, ".js"), dist), stripTypeScriptTypes(input));
 }
 
@@ -40,10 +41,16 @@ const mathBundle = await build({
   bundle: true, minify: true, format: "esm", platform: "browser", target: "safari17",
   legalComments: "linked", metafile: true,
 });
-const mathLicenses = new Set(Object.keys(mathBundle.metafile.inputs)
+const htmlBundle = await build({
+  entryPoints: [fileURLToPath(new URL("src/html-calculator-sandbox.ts", root))],
+  outfile: fileURLToPath(new URL("html-calculator-sandbox.js", dist)),
+  external: ["./html-calculator-format.js"], bundle: true, minify: true,
+  format: "esm", platform: "browser", target: "safari17", legalComments: "linked", metafile: true,
+});
+const runtimeLicenses = new Set([...Object.keys(mathBundle.metafile.inputs), ...Object.keys(htmlBundle.metafile.inputs)]
   .filter(path => path.startsWith("node_modules/"))
   .map(path => path.split("/").slice(1, path.startsWith("node_modules/@") ? 3 : 2).join("/")));
-for (const name of mathLicenses) {
+for (const name of runtimeLicenses) {
   const directory = new URL(`node_modules/${name}/`, root);
   for (const license of (await readdir(directory)).filter(file => /^(licen[cs]e|notice)(\.|$)/iu.test(file))) {
     await cp(new URL(license, directory), new URL(`licenses/${name}/${license}`, dist));

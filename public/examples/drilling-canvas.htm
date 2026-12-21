@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Разпределение на отвори</title>
+<style>
+:root { color-scheme:light dark; font:16px system-ui, sans-serif; }
+body { margin:1rem; }
+h1 { font-size:1.35rem; }
+label { display:block; margin-bottom:.5rem; }
+input { font:inherit; min-height:44px; max-width:100%; }
+canvas { display:block; width:100%; max-width:42rem; height:auto; }
+</style>
+</head>
+<body>
+<h1>Разпределение на отвори</h1>
+<label>Разстояние между крайните отвори (мм) <input id="length" type="number" min="100" max="1500" value="500"></label>
+<label>Брой отвори <input id="count" type="range" min="2" max="8" value="4"></label>
+<p id="output" aria-live="polite"></p>
+<canvas data-workcalc-zoom width="600" height="140" aria-label="Линия с равномерно разпределени отвори"></canvas>
+<script type="module">
+const canvas = document.querySelector("canvas");
+const context = canvas.getContext("2d");
+const length = document.querySelector("#length");
+const count = document.querySelector("#count");
+const output = document.querySelector("#output");
+const theme = matchMedia("(prefers-color-scheme: dark)");
+function draw() {
+  context.clearRect(0, 0, 600, 140);
+  if (!length.validity.valid || !Number.isFinite(length.valueAsNumber)) {
+    output.textContent = "Въведете дължина между 100 и 1500 мм.";
+    return;
+  }
+  const intervals = count.valueAsNumber - 1;
+  output.textContent = count.value + " отвора · " + new Intl.NumberFormat("bg", { maximumFractionDigits: 2 })
+    .format(length.valueAsNumber / intervals) + " мм стъпка";
+  context.strokeStyle = theme.matches ? "#d4e4ff" : "#274570";
+  context.lineWidth = 3;
+  context.strokeRect(25, 30, 550, 80);
+  for (let i = 0; i <= intervals; i++) {
+    context.beginPath();
+    context.arc(55 + i * 490 / intervals, 70, 8, 0, 2 * Math.PI);
+    context.stroke();
+  }
+}
+length.addEventListener("input", draw);
+count.addEventListener("input", draw);
+theme.addEventListener("change", draw);
+draw();
+</script>
+</body>
+</html>

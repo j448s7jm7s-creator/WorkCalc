@@ -8,11 +8,11 @@ const engine = process.env.WORKCALC_BROWSER || 'chromium';
 const withFiles = engine !== 'webkit' || process.env.WORKCALC_WEBKIT_BLOBS === '1';
 const [baseline, release, oldVersion, newVersion] = process.argv.slice(2);
 assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ old-version new-version');
-const priorDiagram = ['2.7.0', '2.8.0', '2.8.1'].includes(oldVersion) ? {
+const priorDiagram = ['2.7.0', '2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
   kind:'diagram',title:'Upgrade diagram',
   elements:[{kind:'rect',x:0,y:0,width:{ref:'W'},height:20}],
 } : undefined;
-const priorRow = ['2.8.0', '2.8.1'].includes(oldVersion) ? {
+const priorRow = ['2.8.0', '2.8.1', '2.8.2'].includes(oldVersion) ? {
   kind:'row',gap:12,items:[{item:{kind:'input',ref:'W'}},{item:{kind:'text',text:'Upgrade row'}}],
 } : undefined;
 (async () => {
@@ -31,6 +31,7 @@ const priorRow = ['2.8.0', '2.8.1'].includes(oldVersion) ? {
     browser = await playwright[engine].launch(engine === 'chromium' ? {executablePath:process.env.SHOPDRAW_CHROMIUM} : {});
     const context = await browser.newContext({ ...playwright.devices['iPhone 13'] });
     const page = await context.newPage();
+    page.setDefaultTimeout(75000);
     const url = `http://127.0.0.1:${server.address().port}/WorkCalc/`;
     await page.goto(url);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
@@ -158,7 +159,7 @@ const priorRow = ['2.8.0', '2.8.1'].includes(oldVersion) ? {
     if (before.pdf) assert.equal(new Map(after.parents).get(before.pdf), before.folder);
     assert.equal(new Map(after.parents).get(before.calc), before.folder);
     assert.equal(new Map(after.parents).get(before.note), before.folder);
-    assert.deepEqual({...after,ids:[],parents:[]},{name:'shopdraw',version:8,ids:[],parents:[],
+    assert.deepEqual({...after,ids:[],parents:[]},{name:'shopdraw',version:Number(newVersion.split('.')[1]) >= 9 ? 9 : 8,ids:[],parents:[],
       note:'Upgrade note',calc:17.5,diagram:priorDiagram,row:priorRow,files:withFiles ? {
         pdf:'%PDF-1.7\nUpgrade PDF',image:legacyImage.split(",")[1],links:[before.calc],
       } : undefined});

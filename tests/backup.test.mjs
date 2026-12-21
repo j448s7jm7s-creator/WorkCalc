@@ -161,7 +161,7 @@ test("v6 upgrade preserves library data and initializes backup tracking independ
   fixture.version = 6;
   fixture.stores.delete("backupState");
   const migrated = await openLibrary();
-  assert.equal(fixture.version, 8);
+  assert.equal(fixture.version, 9);
   const current = await readLibrarySnapshot(migrated);
   assert.deepEqual(current.entries, previous.entries);
   assert.deepEqual(current.notes, previous.notes);

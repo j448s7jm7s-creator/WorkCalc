@@ -1,3 +1,5 @@
+import { htmlCalculatorStore } from "./html-calculator-format.js";
+import type { HTMLCalculator } from "./html-calculator-format.js";
 import { attachPresentation, presentationKey, presentationPrefix, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
 import { calculatorImageStore, readStoredCalculatorAsset, storedCalculatorAsset } from "./calculator-images.js";
@@ -9,6 +11,7 @@ export type LibrarySnapshot = {
   entries: Entry[];
   pdfs: Map<string, Blob>;
   calculators: SavedCalculator[];
+  htmlCalculators?: Map<string, HTMLCalculator>;
   calculatorImages?: Map<string, Blob>;
   notes: Map<string, Note>;
   links: DocumentLink[];
@@ -18,7 +21,7 @@ export type BackupState = {
   revision: string | null;
   latest?: { date: string; revision: string | null };
 };
-const dataStores = ["entries", "pdfs", "calculators", "notes", "documentLinks", calculatorImageStore] as const;
+const dataStores = ["entries", "pdfs", "calculators", "notes", "documentLinks", calculatorImageStore, htmlCalculatorStore] as const;
 
 export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnapshot & { revision: string | null }> {
   return new Promise((resolve, reject) => {
@@ -28,6 +31,9 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
     const pdfBlobs = pdfs.getAll();
     const pdfKeys = pdfs.getAllKeys();
     const calculators = tx.objectStore("calculators").getAll();
+    const html = tx.objectStore(htmlCalculatorStore);
+    const htmlKeys = html.getAllKeys();
+    const htmlValues = html.getAll();
     const images = tx.objectStore(calculatorImageStore);
     const imageKeys = images.getAllKeys();
     const imageValues = images.getAll();
@@ -54,6 +60,8 @@ export function readLibrarySnapshot(database: IDBDatabase): Promise<LibrarySnaps
         assignments: Object.fromEntries(entries.result.flatMap((entry: Entry) =>
           entry.kind !== "folder" && tags.result.assignments[entry.id]?.length ? [[entry.id, tags.result.assignments[entry.id]]] : [])),
       } } : {}),
+      ...(htmlKeys.result.length ? { htmlCalculators: new Map(htmlKeys.result.map((key, index) =>
+        [String(key), htmlValues.result[index]])) } : {}),
       calculatorImages: new Map(imageKeys.result.map((key, index) => [String(key), readStoredCalculatorAsset(imageValues.result[index])!])),
       notes: new Map(noteKeys.result.map((key, index) => [String(key), noteValues.result[index]])),
       links: links.result,
@@ -136,6 +144,7 @@ export async function replaceLibrary(
           if (snapshot.tags) settings.put(snapshot.tags, tagsKey);
         };
         for (const [key, file] of assets) tx.objectStore(calculatorImageStore).add(file, key);
+        for (const [id, html] of snapshot.htmlCalculators ?? []) tx.objectStore(htmlCalculatorStore).add(html, id);
         for (const [id, note] of snapshot.notes) tx.objectStore("notes").add(note, id);
         for (const link of snapshot.links) tx.objectStore("documentLinks").add(link);
         markLibraryChanged(tx);

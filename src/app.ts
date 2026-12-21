@@ -1,3 +1,4 @@
+import { setupHTMLCalculators } from "./html-calculator-ui.js";
 import { paintTag, tagEditor, withLabel } from "./tag-ui.js";
 import { emptyTags, matchesTags, tagKey } from "./library-tags.js";
 import { registerPWA } from "./pwa.js";
@@ -151,7 +152,8 @@ function render(): void {
   folderTitle.textContent = (query || filtering) ? "Резултати" : folder?.name ?? "Документи";
   const pdfs = results.filter(({ entry }) => entry.kind === "pdf").length;
   const count = results.filter(({ entry }) => entry.kind === "calculator").length;
-  pdfCount.textContent = count ? `${pdfs} PDF · ${count} калк.` : `${pdfs} PDF`;
+  const html = results.filter(({ entry }) => entry.kind === "html").length;
+  pdfCount.textContent = `${pdfs} PDF${count ? ` · ${count} калк.` : ""}${html ? ` · ${html} HTML` : ""}`;
   back.hidden = !folder;
   addMenu.hidden = !!query;
   thumbnailObserver.disconnect();
@@ -175,6 +177,7 @@ function button(label: string, action: () => void): HTMLButtonElement {
 
 let opening = false;
 let calculators: ReturnType<typeof setupCalculators>;
+let openHTMLCalculator: ReturnType<typeof setupHTMLCalculators>;
 async function openDocument(id: string): Promise<void> {
   if (opening) return;
   opening = true;
@@ -243,6 +246,7 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
     if (entry.kind === "folder") showFolder(entry.id);
     else if (entry.kind === "calculator") void calculators.open(entry.id);
     else if (entry.kind === "note") void openLibraryNote(entry);
+    else if (entry.kind === "html") void openHTMLCalculator(entry);
     else void openDocument(entry.id);
   });
   name.className = "entry-name";
@@ -263,7 +267,7 @@ function renderEntry(entry: Entry, location: string): HTMLLIElement {
   }
   const kind = document.createElement("span");
   kind.className = "entry-kind";
-  kind.textContent = entry.kind === "folder" ? "Папка" : entry.kind === "calculator" ? "Калк." : entry.kind === "note" ? "Бел." : "PDF";
+  kind.textContent = entry.kind === "folder" ? "Папка" : entry.kind === "calculator" ? "Калк." : entry.kind === "note" ? "Бел." : entry.kind === "html" ? "HTML" : "PDF";
   if (entry.kind === "pdf") {
     kind.dataset.id = entry.id;
     thumbnailObserver.observe(kind);
@@ -470,6 +474,7 @@ async function load(): Promise<void> {
         requestAnimationFrame(() => { if (!document.body.classList.contains("calculator-screen-open")) window.scrollTo(0, scroll); });
       },
     });
+    openHTMLCalculator = setupHTMLCalculators(database, () => current, refresh);
     updateBackupReminder = setupBackups(database, () => entries.length > 0, refresh);
   } catch (error) {
     storageStatus.textContent = error instanceof LibraryError ? error.message : "Локалното хранилище не е достъпно.";

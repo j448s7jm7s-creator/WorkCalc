@@ -1,3 +1,5 @@
+import { maxHTMLBytes, readHTMLSource, validateHTMLSource, validateHTMLValues } from "./html-calculator-format.js";
+import type { HTMLCalculator, HTMLValues } from "./html-calculator-format.js";
 import { splitPresentation, tagKey, validTag } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
 import { calculatorImageKey, detachCalculatorAssets, imageIdPattern, assetReferences, calculatorAssetBlob, maxCalculatorPDFBytes, maxCalculatorPDFTotal } from "./calculator-images.js";
@@ -17,20 +19,22 @@ const format = "shopdraw-backup";
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const checksum = /^[a-f0-9]{64}$/u;
 type PdfIndex = { id: string; size: number; sha256: string };
+type HTMLIndex = PdfIndex & { values: HTMLValues };
 type Manifest = {
   format: typeof format;
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   createdAt: string;
   entries: Entry[];
   pdfs: PdfIndex[];
   images?: PdfIndex[];
   attachments?: PdfIndex[];
+  html?: HTMLIndex[];
   calculators: SavedCalculator[];
   notes: { id: string; content: Note }[];
   links: DocumentLink[];
   tags?: LibraryTags;
 };
-export type BackupSummary = { date: string; size: number; folders: number; pdfs: number; calculators: number; notes: number };
+export type BackupSummary = { date: string; size: number; folders: number; pdfs: number; calculators: number; notes: number; html?: number };
 
 export class BackupError extends Error {}
 
@@ -55,6 +59,7 @@ function id(value: unknown): string {
 function finite(value: unknown): value is number { return typeof value === "number" && Number.isFinite(value); }
 function pageNumber(value: unknown): boolean { return finite(value) && Number.isSafeInteger(value) && value >= 1; }
 function pathFor(id: string): string { return `pdf/${id}.pdf`; }
+function htmlPath(id: string): string { return `html/${id}.html`; }
 
 function assetPath(key: string, kind: "image" | "pdf"): string {
   const [calculator, asset, extra] = key.split(":");
@@ -63,10 +68,11 @@ function assetPath(key: string, kind: "image" | "pdf"): string {
 }
 
 function validateManifest(value: unknown): Manifest {
-  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images", "tags", "attachments"]);
-  if (record.format !== format || ![1, 2, 3, 4].includes(record.version as number) ||
+  const record = fields(value, ["format", "version", "createdAt", "entries", "pdfs", "calculators", "notes", "links"], ["images", "tags", "attachments", "html"]);
+  if (record.format !== format || ![1, 2, 3, 4, 5].includes(record.version as number) ||
     (Number(record.version) < 3 && (Object.hasOwn(record, "images") !== (record.version === 2) || Object.hasOwn(record, "tags"))) ||
-    (record.version !== 4 && Object.hasOwn(record, "attachments"))) invalid("Версията или форматът на резервното копие не се поддържа.");
+    (Number(record.version) < 4 && Object.hasOwn(record, "attachments")) ||
+    (Object.hasOwn(record, "html") !== (record.version === 5))) invalid("Версията или форматът на резервното копие не се поддържа.");
   if (typeof record.createdAt !== "string" || !Number.isFinite(Date.parse(record.createdAt)) ||
     new Date(record.createdAt).toISOString() !== record.createdAt) invalid("Невалидна дата на резервното копие.");
 
@@ -75,7 +81,7 @@ function validateManifest(value: unknown): Manifest {
   for (const raw of list(record.entries)) {
     const row = fields(raw, ["id", "kind", "parentId", "name"], ["lastPage", "pdfPosition"]);
     const key = id(row.id);
-    if (entries.has(key) || !["folder", "pdf", "calculator", "note"].includes(String(row.kind)) ||
+    if (entries.has(key) || !["folder", "pdf", "calculator", "note", ...(record.version === 5 ? ["html"] : [])].includes(String(row.kind)) ||
       typeof row.kind !== "string" || typeof row.name !== "string" || !row.name.trim() || row.name.length > 65_535) {
       invalid("Невалиден или дублиран запис в библиотеката.");
     }
@@ -133,7 +139,7 @@ function validateManifest(value: unknown): Manifest {
       invalid("Метаданните на калкулатора не съответстват на версията на архива.");
     }
     if (definition.name !== entry.name) invalid("Несъответстващо име на калкулатор.");
-    if (record.version !== 4 && definition.layout?.some(item => item.kind === "pdf" || item.kind === "row" || item.when)) invalid("Подредбата изисква резервно копие версия 4.");
+    if (Number(record.version) < 4 && definition.layout?.some(item => item.kind === "pdf" || item.kind === "row" || item.when)) invalid("Подредбата изисква резервно копие версия 4.");
     if (definition.layout?.some(item => item.kind === "pdf" && item.data)) invalid("PDF файловете в ZIP се записват отделно.");
     for (const [asset, kind] of assetReferences(definition)) {
       (kind === "image" ? expectedImages : expectedAttachments).add(calculatorImageKey(entry.id, asset));
@@ -164,6 +170,19 @@ function validateManifest(value: unknown): Manifest {
     const row = fields(raw, ["id", "content"]);
     content(row.id, "note");
     validateNote(row.content);
+  }
+  if (record.version === 5) {
+    const html = list(record.html);
+    if (!html.length) invalid("Липсва HTML калкулатор в архив версия 5.");
+    for (const raw of html) {
+      const row = fields(raw, ["id", "size", "sha256", "values"]);
+      const entry = content(row.id, "html");
+      if (entry.name.length > 120 || !finite(row.size) || !Number.isSafeInteger(row.size) ||
+          row.size < 1 || row.size > maxHTMLBytes || typeof row.sha256 !== "string" || !checksum.test(row.sha256)) {
+        invalid("Невалиден HTML калкулатор в архива.");
+      }
+      validateHTMLValues(row.values);
+    }
   }
   if ([...entries.values()].some(entry => entry.kind !== "folder" && !covered.has(entry.id))) invalid("Архивът е непълен.");
 
@@ -201,9 +220,11 @@ export async function exportBackup(
   snapshot: LibrarySnapshot, createdAt: string, signal?: AbortSignal, progress: (done: number, total: number) => void = () => {},
 ): Promise<Blob> {
   const imageFiles = snapshot.calculatorImages ?? new Map<string, Blob>();
-  const fileCount = snapshot.pdfs.size + imageFiles.size;
+  const htmlFiles = Array.from(snapshot.htmlCalculators ?? [], ([id, { source, values }]) =>
+    ({ id, values: validateHTMLValues(values), file: new Blob([validateHTMLSource(source)], { type: "text/html;charset=utf-8" }) }));
+  const fileCount = snapshot.pdfs.size + imageFiles.size + htmlFiles.length;
   if (fileCount + 2 > backupZipLimits.records ||
-    [...snapshot.pdfs.values(), ...imageFiles.values()].reduce((total, file) => total + file.size, 0) > backupZipLimits.archive) {
+    [...snapshot.pdfs.values(), ...imageFiles.values(), ...htmlFiles.map(row => row.file)].reduce((total, file) => total + file.size, 0) > backupZipLimits.archive) {
     invalid("Библиотеката надхвърля лимита за резервен архив.");
   }
   let done = 0;
@@ -226,11 +247,19 @@ export async function exportBackup(
     (kind === "pdf" ? attachments : images).push({ id: key, size: file.size, sha256: part.sha256 });
     progress(++done, fileCount);
   }
+  const html: HTMLIndex[] = [];
+  for (const row of htmlFiles) {
+    const part = await archivePart(htmlPath(id(row.id)), row.file, signal);
+    parts.push(part);
+    html.push({ id: row.id, values: row.values, size: row.file.size, sha256: part.sha256 });
+    progress(++done, fileCount);
+  }
   const entries = snapshot.entries.map(({ noteText: _index, ...entry }) => entry);
   const manifest: Manifest = {
-    format, version: attachments.length || snapshot.calculators.some(row => row.definition.layout?.some(item => item.kind === "row" || item.when)) ? 4 : snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
+    format, version: html.length ? 5 : attachments.length || snapshot.calculators.some(row => row.definition.layout?.some(item => item.kind === "row" || item.when)) ? 4 : snapshot.tags || snapshot.calculators.some(row => row.definition.linkedInputs?.length || row.definition.parameters.some(field => field.activeWhen || field.choiceRules) || row.definition.results.some(result => result.combined) || splitPresentation(row.definition).presentation) ? 3 : images.length ? 2 : 1, createdAt, entries, pdfs, calculators: snapshot.calculators,
     ...(images.length ? { images } : {}),
     ...(attachments.length ? { attachments } : {}),
+    ...(html.length ? { html } : {}),
     ...(snapshot.tags ? { tags: snapshot.tags } : {}),
     notes: Array.from(snapshot.notes, ([id, content]) => ({ id, content })), links: snapshot.links,
   };
@@ -246,7 +275,7 @@ export async function inspectBackup(blob: Blob, signal?: AbortSignal): Promise<{
   manifest: Manifest; files: Map<string, ZipFile>; summary: BackupSummary;
 }> {
   const plan = await inspectZip(blob, () => true, backupZipLimits);
-  if (plan.skipped || plan.folders.some(path => !(path.length === 1 && ["pdf", "image", "attachment"].includes(path[0])) &&
+  if (plan.skipped || plan.folders.some(path => !(path.length === 1 && ["pdf", "image", "attachment", "html"].includes(path[0])) &&
     !(path.length === 2 && ["image", "attachment"].includes(path[0]) && uuid.test(path[1])))) invalid("Архивът съдържа неочаквани записи.");
   const files = new Map(plan.files.map(file => [file.path.join("/"), file]));
   if (files.size !== plan.files.length) invalid("Архивът съдържа дублирани файлове.");
@@ -264,15 +293,18 @@ export async function inspectBackup(blob: Blob, signal?: AbortSignal): Promise<{
   const manifest = validateManifest(json);
   const images = manifest.images ?? [];
   const attachments = manifest.attachments ?? [];
-  if (files.size !== manifest.pdfs.length + images.length + attachments.length + 2 ||
+  const html = manifest.html ?? [];
+  if (files.size !== manifest.pdfs.length + images.length + attachments.length + html.length + 2 ||
     manifest.pdfs.some(pdf => files.get(pathFor(pdf.id))?.size !== pdf.size) ||
     images.some(image => files.get(assetPath(image.id, "image"))?.size !== image.size) ||
-    attachments.some(pdf => files.get(assetPath(pdf.id, "pdf"))?.size !== pdf.size)) {
-    invalid("Архивът съдържа липсващи или неочаквани PDF файлове или изображения.");
+    attachments.some(pdf => files.get(assetPath(pdf.id, "pdf"))?.size !== pdf.size) ||
+    html.some(row => files.get(htmlPath(row.id))?.size !== row.size)) {
+    invalid("Архивът съдържа липсващи или неочаквани файлове.");
   }
   return { manifest, files, summary: {
     date: manifest.createdAt, size: blob.size, folders: manifest.entries.filter(row => row.kind === "folder").length,
     pdfs: manifest.pdfs.length, calculators: manifest.calculators.length, notes: manifest.notes.length,
+    ...(html.length ? { html: html.length } : {}),
   } };
 }
 
@@ -283,7 +315,7 @@ export async function unpackBackup(
   const { manifest, files } = inspected;
   const pdfs = new Map<string, Blob>();
   let done = 0;
-  const fileCount = manifest.pdfs.length + (manifest.images?.length ?? 0) + (manifest.attachments?.length ?? 0);
+  const fileCount = manifest.pdfs.length + (manifest.images?.length ?? 0) + (manifest.attachments?.length ?? 0) + (manifest.html?.length ?? 0);
   for (const row of manifest.pdfs) {
     const file = await extractZipFile(archive, files.get(pathFor(row.id))!, signal);
     if (await file.slice(0, 5).text() !== "%PDF-" || (await digestBlob(file, signal)).sha256 !== row.sha256) {
@@ -304,6 +336,13 @@ export async function unpackBackup(
       progress(++done, fileCount);
     }
   }
+  const htmlCalculators = new Map<string, HTMLCalculator>();
+  for (const row of manifest.html ?? []) {
+    const file = await extractZipFile(archive, files.get(htmlPath(row.id))!, signal);
+    if ((await digestBlob(file, signal)).sha256 !== row.sha256) invalid("HTML файл в архива не премина проверката SHA-256.");
+    htmlCalculators.set(row.id, { source: await readHTMLSource(file), values: row.values });
+    progress(++done, fileCount);
+  }
   const calculators = manifest.calculators.map(record => ({
     ...record,
     definition: detachCalculatorAssets(record.definition, (assetId, image) => {
@@ -315,6 +354,7 @@ export async function unpackBackup(
   return {
     entries: manifest.entries.map(row => row.kind === "note" ? { ...row, noteText: noteText(notes.get(row.id)!) } : row),
     pdfs, calculators, calculatorImages, notes, links: manifest.links,
+    ...(htmlCalculators.size ? { htmlCalculators } : {}),
     ...(manifest.tags ? { tags: manifest.tags } : {}),
   };
 }

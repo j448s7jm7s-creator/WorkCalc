@@ -2,6 +2,7 @@
 <html lang="bg">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#181b18">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -52,6 +53,8 @@
             <button id="new-calculator" class="button" type="button" disabled>Нов калкулатор</button>
             <button id="import-calculator-json" class="button" type="button" disabled>Импортирай JSON</button>
             <button id="paste-calculator-json" class="button" type="button" disabled>Постави JSON</button>
+            <button id="import-html" class="button" type="button" disabled>Импортирай HTML</button>
+            <button id="paste-html" class="button" type="button" disabled>Постави HTML</button>
             <button id="new-note" class="button" type="button" disabled>Нова бележка</button>
             <button id="zip-import" class="button" type="button" disabled>Импортирай ZIP архив</button>
           </div>
@@ -112,6 +115,20 @@
     <p id="calculator-status" role="status"></p>
     <div id="calculator-actions" class="dialog-actions"></div>
   </section>
+  <input id="html-picker" type="file" accept=".html,.htm,text/html" hidden>
+  <dialog id="html-dialog" aria-labelledby="html-title">
+    <header class="html-toolbar">
+      <button id="html-close" class="button back-button" type="button">Назад</button>
+      <h2 id="html-title"></h2>
+      <button id="html-full" class="button" type="button" aria-pressed="false" hidden>Цял екран</button>
+    </header>
+    <div id="html-content"></div>
+    <p id="html-status" role="status"></p>
+    <form id="html-preview-actions" class="dialog-actions" hidden>
+      <label>Име <input id="html-name" required maxlength="120"></label>
+      <button id="html-save" class="button primary" type="submit">Запази в папката</button>
+    </form>
+  </dialog>
   <dialog id="backup-dialog" aria-labelledby="backup-title">
     <h2 id="backup-title">Резервни копия</h2>
     <p id="backup-date"></p>

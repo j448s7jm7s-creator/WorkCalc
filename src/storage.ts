@@ -1,3 +1,5 @@
+import { htmlCalculatorStore, validateHTMLSource, validateHTMLValues } from "./html-calculator-format.js";
+import type { HTMLCalculator, HTMLValues } from "./html-calculator-format.js";
 import { inputActive } from "./input-activation.js";
 import { assignImportedTags, attachPresentation, emptyTags, presentationKey, splitPresentation, tagsKey } from "./library-tags.js";
 import type { LibraryTags } from "./library-tags.js";
@@ -13,7 +15,7 @@ export type Entry = {
   id: string;
   parentId: string | null;
   name: string;
-  kind: "folder" | "pdf" | "calculator" | "note";
+  kind: "folder" | "pdf" | "calculator" | "note" | "html";
   lastPage?: number;
   pdfPosition?: PDFPosition;
   noteText?: string;
@@ -65,7 +67,7 @@ function requireAvailable(entries: Entry[], parentId: string | null, name: strin
 
 export function openLibrary(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(libraryDatabaseName, 8);
+    const request = indexedDB.open(libraryDatabaseName, 9);
     request.onupgradeneeded = event => {
       if (event.oldVersion < 1) request.result.createObjectStore("entries", { keyPath: "id" });
       if (event.oldVersion < 2) request.result.createObjectStore("pdfs");
@@ -75,9 +77,10 @@ export function openLibrary(): Promise<IDBDatabase> {
       if (event.oldVersion < 6) request.result.createObjectStore("notes");
       if (event.oldVersion < 7) request.result.createObjectStore("backupState");
       if (event.oldVersion < 8) request.result.createObjectStore(calculatorImageStore);
+      if (event.oldVersion < 9) request.result.createObjectStore(htmlCalculatorStore);
       const tx = request.transaction!;
       if (event.oldVersion === 4) migrateCalculators(tx);
-      else if (event.oldVersion >= 5) migrateCalculatorImages(tx);
+      else if (event.oldVersion >= 5 && event.oldVersion < 8) migrateCalculatorImages(tx);
     };
     let blocked = false;
     request.onblocked = () => {
@@ -196,7 +199,7 @@ export function renameEntry(database: IDBDatabase, id: string, value: string): P
   return transaction(database, "readwrite", (entries, metadata, _pdfs, _thumbnails, tx) => {
     const entry = entryById(entries, id);
     const name = entry.kind === "pdf" ? pdfName(value) : cleanName(value);
-    if (entry.kind === "calculator" && name.length > 120) throw new LibraryError("Името може да съдържа до 120 знака.");
+    if ((entry.kind === "calculator" || entry.kind === "html") && name.length > 120) throw new LibraryError("Името може да съдържа до 120 знака.");
     requireAvailable(entries, entry.parentId, name, id);
     metadata.put({ ...entry, name });
     if (entry.kind === "calculator") {
@@ -259,6 +262,7 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
         calculators.delete(entry.id);
       }
       if (entry.kind === "note") tx.objectStore("notes").delete(entry.id);
+      if (entry.kind === "html") tx.objectStore(htmlCalculatorStore).delete(entry.id);
       if (entry.kind === "pdf") {
         pdfs.delete(entry.id);
         thumbnails.delete(entry.id);
@@ -276,7 +280,7 @@ export function deleteEntry(database: IDBDatabase, id: string): Promise<void> {
         }
       };
     }
-  }, undefined, ["calculators", "documentLinks", "notes", calculatorImageStore]);
+  }, undefined, ["calculators", "documentLinks", "notes", calculatorImageStore, htmlCalculatorStore]);
 }
 
 function readBlob(database: IDBDatabase, store: "pdfs" | "thumbnails", id: string): Promise<Blob | undefined> {
@@ -718,4 +722,44 @@ export function duplicateNote(database: IDBDatabase, id: string): Promise<string
     };
     return copy;
   }, undefined, ["notes"]);
+}
+
+export function saveHTMLCalculator(database: IDBDatabase, parentId: string | null, title: string, input: string): Promise<string> {
+  const source = validateHTMLSource(input);
+  return transaction(database, "readwrite", (entries, metadata, _pdfs, _thumbnails, tx) => {
+    const name = cleanName(title);
+    if (name.length > 120) throw new LibraryError("Името може да съдържа до 120 знака.");
+    checkParent(entries, parentId);
+    requireAvailable(entries, parentId, name);
+    const id = crypto.randomUUID();
+    metadata.add({ id, parentId, name, kind: "html" } satisfies Entry);
+    tx.objectStore(htmlCalculatorStore).add({ source, values: {} } satisfies HTMLCalculator, id);
+    return id;
+  }, undefined, [htmlCalculatorStore]);
+}
+
+export function readHTMLCalculator(database: IDBDatabase, id: string): Promise<HTMLCalculator> {
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(htmlCalculatorStore).objectStore(htmlCalculatorStore).get(id);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => request.result ? resolve(request.result) : reject(new LibraryError("HTML калкулаторът не съществува."));
+  });
+}
+
+export function saveHTMLCalculatorValues(database: IDBDatabase, id: string, input: HTMLValues): Promise<void> {
+  const values = validateHTMLValues(input);
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction([htmlCalculatorStore, "backupState"], "readwrite");
+    const store = tx.objectStore(htmlCalculatorStore);
+    const request = store.get(id);
+    let missing = false;
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(missing ? new LibraryError("HTML калкулаторът не съществува.") : tx.error);
+    request.onsuccess = () => {
+      const current: HTMLCalculator | undefined = request.result;
+      if (!current) { missing = true; tx.abort(); return; }
+      store.put({ source: current.source, values } satisfies HTMLCalculator, id);
+      markLibraryChanged(tx);
+    };
+  });
 }

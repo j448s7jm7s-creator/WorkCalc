@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Разпределение на мебелни чела</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 1rem; background: Canvas; color: CanvasText; }
+  main { max-width: 59rem; margin-inline: auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 .45rem; }
+  p { margin: .4rem 0 .85rem; }
+  label { display: grid; align-content: start; gap: .3rem; }
+  select, input, button { font: inherit; color: inherit; min-height: 44px; }
+  select, input { width: 100%; box-sizing: border-box; background: Canvas; border: 1px solid GrayText; border-radius: .45rem; padding: .3rem .5rem; }
+  fieldset { border: 0; padding: 0; margin: .8rem 0; }
+  legend { margin-bottom: .3rem; font-weight: 650; }
+  .modes, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem; }
+  .modes button { border: 1px solid GrayText; background: Canvas; border-radius: .45rem; }
+  .modes [aria-pressed="true"] { background: #c8fa57; border-color: #60780f; color: #172300; font-weight: 700; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .results { list-style: none; padding: 0; }
+  .results li { padding: .45rem 0; border-bottom: 1px solid GrayText; }
+  .warning { color: #a11b31; font-weight: 680; }
+  .good { color: #187037; }
+  svg { display: block; width: 100%; max-height: 510px; font-size: 15px; }
+  svg text { fill: currentColor; }
+  @media (prefers-color-scheme: dark) { .warning { color: #ff9aab; } .good { color: #a2dcac; } }
+  @media (min-width: 760px) { .work { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+<h1>Разпределение на мебелни чела</h1>
+<p>Демонстрационни, некаталожни размери. Между активните чела има по 3 мм.</p>
+<fieldset>
+<legend>Режим</legend>
+<div class="modes" id="modes">
+  <button type="button" value="minimum">Минимални</button>
+  <button type="button" value="equal">Равни</button>
+  <button type="button" value="proportional">Пропорционални</button>
+  <button type="button" value="manual">Ръчни</button>
+</div>
+</fieldset>
+<div class="work">
+<section aria-label="Входни стойности">
+<div class="fields">
+  <label>Светла височина (мм) <input id="opening" type="number" min="1" max="2500" step="any" inputmode="decimal" value="650"></label>
+  <label>Горно покриване FAo (мм) <input id="fao" type="number" min="0" max="40" step="any" inputmode="decimal" value="16"></label>
+</div>
+<fieldset>
+ <legend>Чекмеджета</legend>
+ <div class="fields" id="drawers"></div>
+</fieldset>
+<fieldset id="manual" hidden>
+ <legend>Крайни височини (мм)</legend>
+ <div class="fields" id="manual-fields"></div>
+</fieldset>
+<p id="summary" aria-live="polite"></p>
+<ul class="results" id="results"></ul>
+</section>
+<section aria-label="Чертеж">
+ <svg data-workcalc-zoom role="img" aria-label="Разпределение на челата"></svg>
+</section>
+</div>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const modes = [...byId("modes").querySelectorAll("button")];
+const names = ["Без", "N", "M", "K", "E"];
+const minima = [0, 104, 126, 164, 227];
+const defaults = [4, 3, 1, 0, 0];
+const manualDefaults = [280, 175, 145, 126, 126];
+const colors = ["#568bcc", "#64a597", "#a487c6", "#c79a5a", "#75a468"];
+const number = new Intl.NumberFormat("bg", { maximumFractionDigits: 2 });
+const mm = value => number.format(value) + " мм";
+const gap = 3;
+let mode = "minimum";
+const svg = document.querySelector("svg");
+const choices = [];
+const manual = [];
+for (let i = 0; i < defaults.length; i++) {
+  const select = document.createElement("select");
+  select.name = "drawer" + (i + 1);
+  names.forEach((value, index) => select.add(new Option(value, index)));
+  select.value = defaults[i];
+  const label = document.createElement("label");
+  label.append("Чекмедже " + (i + 1), select);
+  byId("drawers").append(label);
+  choices.push(select);
+
+  const input = document.createElement("input");
+  input.type = "number"; input.step = "any"; input.min = 1; input.max = 2500; input.inputMode = "decimal";
+  input.value = manualDefaults[i];
+  const custom = document.createElement("label");
+  custom.append("Чело " + (i + 1), input);
+  byId("manual-fields").append(custom);
+  manual.push(input);
+}
+function tech(kind, attributes, caption) {
+  const item = document.createElementNS("http://www.w3.org/2000/svg", kind);
+  for (const [name, value] of Object.entries(attributes)) item.setAttribute(name, value);
+  if (caption !== undefined) item.textContent = caption;
+  svg.append(item);
+}
+function dimension(y, height, x) {
+  tech("line", { x1:x, x2:x, y1:y, y2:y + height, stroke:"currentColor" });
+  for (const edge of [y, y + height]) tech("line", { x1:x-5, x2:x+5, y1:edge, y2:edge, stroke:"currentColor" });
+  tech("text", { x:x+8, y:y + height / 2, "dominant-baseline":"middle" }, mm(height));
+}
+function update() {
+  const openingField = byId("opening");
+  const faoField = byId("fao");
+  const draw = [];
+  const results = byId("results");
+  const summary = byId("summary");
+  const opening = openingField.valueAsNumber;
+  const fao = faoField.valueAsNumber;
+  const zone = 37 + fao;
+  choices.forEach((select, index) => {
+    const active = Number(select.value) > 0;
+    manual[index].closest("label").hidden = !active;
+    if (active) draw.push({ index, minimum:minima[select.value] + (draw.length ? 0 : zone), y:0, height:0 });
+  });
+  for (const button of modes) button.setAttribute("aria-pressed", String(button.value === mode));
+  byId("manual").hidden = mode !== "manual";
+  results.replaceChildren();
+  svg.replaceChildren();
+  if (![openingField, faoField, ...(mode === "manual" ? draw.map(item => manual[item.index]) : [])]
+      .every(field => field.validity.valid && Number.isFinite(field.valueAsNumber))) {
+    summary.className = "warning"; summary.textContent = "Въведете размери в допустимите граници.";
+    return;
+  }
+  const available = Math.max(0, opening - Math.max(0, draw.length - 1) * gap);
+  const sum = draw.reduce((total, item) => total + item.minimum, 0);
+  let used = 0;
+  let below = 0;
+  draw.forEach((item, index) => {
+    item.height = mode === "minimum" ? item.minimum
+      : mode === "equal" ? available / draw.length
+      : mode === "proportional" ? available * item.minimum / sum
+      : manual[item.index].valueAsNumber;
+    item.y = used + (index ? gap : 0);
+    used = item.y + item.height;
+    item.invalid = item.height + 1e-6 < item.minimum;
+    below += Number(item.invalid);
+  });
+  const difference = used - opening;
+  const excess = difference > 1e-6 ? difference : 0;
+  const free = difference < -1e-6 ? -difference : 0;
+  summary.className = excess || below ? "warning" : "good";
+  summary.textContent = (excess ? "Превишение: " + mm(excess) : "Остатък: " + mm(free))
+    + (below ? " · Чела под минимума: " + below : "");
+  svg.setAttribute("viewBox", "-65 -15 380 " + (Math.max(used, opening) + 35));
+  tech("rect", { x:0, y:0, width:226, height:opening, fill:"none", stroke:"currentColor" });
+  if (free) tech("rect", { x:0, y:used, width:226, height:free, fill:"#4ea566", "fill-opacity":.38 });
+  for (const [index, item] of draw.entries()) {
+    tech("rect", { x:0, y:item.y, width:226, height:item.height, fill:item.invalid ? "#d64861" : colors[item.index], "fill-opacity":.58, stroke:"currentColor" });
+    if (index === 0) tech("rect", { x:0, y:item.y, width:226, height:Math.min(zone, item.height), fill:"#e39436", "fill-opacity":.7 });
+    if (item.height > 20) tech("text", { x:114, y:item.y + item.height/2, "text-anchor":"middle" }, "Чело " + (item.index + 1));
+    dimension(item.y, item.height, 241);
+    const li = document.createElement("li");
+    li.className = item.invalid ? "warning" : "";
+    li.textContent = "Чело " + (item.index + 1) + " · " + mm(item.height) + (item.invalid ? " · минимум " + mm(item.minimum) : "");
+    results.append(li);
+  }
+  if (excess) tech("rect", { x:0, y:opening, width:226, height:excess, fill:"#d64861", "fill-opacity":.7 });
+  tech("line", { x1:0, x2:226, y1:opening, y2:opening, stroke:"currentColor", "stroke-dasharray":"5 4" });
+  dimension(0, opening, -61);
+}
+function remember() {
+  if (!window.WorkCalc) return;
+  const valid = [byId("opening"), byId("fao"), ...manual].every(field => field.validity.valid && Number.isFinite(field.valueAsNumber));
+  if (!valid) return;
+  const values = { mode, opening:byId("opening").valueAsNumber, fao:byId("fao").valueAsNumber };
+  choices.forEach((field, i) => { values["drawer" + i] = Number(field.value); values["height" + i] = manual[i].valueAsNumber; });
+  void window.WorkCalc.save(values);
+}
+for (const button of modes) button.addEventListener("click", () => { mode = button.value; update(); remember(); });
+document.querySelector("main").addEventListener("input", () => { update(); remember(); });
+update();
+if (window.WorkCalc) void window.WorkCalc.load().then(values => {
+  if (modes.some(button => button.value === values.mode)) mode = values.mode;
+  for (const id of ["opening", "fao"]) if (typeof values[id] === "number") byId(id).value = values[id];
+  choices.forEach((field, i) => {
+    if (Object.hasOwn(names, values["drawer" + i])) field.value = values["drawer" + i];
+    if (typeof values["height" + i] === "number") manual[i].value = values["height" + i];
+  });
+  update();
+});
+</script>
+</body>
+</html>
