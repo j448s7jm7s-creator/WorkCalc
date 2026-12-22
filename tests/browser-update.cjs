@@ -8,11 +8,11 @@ const engine = process.env.WORKCALC_BROWSER || 'chromium';
 const withFiles = engine !== 'webkit' || process.env.WORKCALC_WEBKIT_BLOBS === '1';
 const [baseline, release, oldVersion, newVersion] = process.argv.slice(2);
 assert.ok(newVersion, 'Usage: node tests/browser-update.cjs old-dist/ new-dist/ old-version new-version');
-const priorDiagram = ['2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0'].includes(oldVersion) ? {
+const priorDiagram = ['2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0', '2.9.1'].includes(oldVersion) ? {
   kind:'diagram',title:'Upgrade diagram',
   elements:[{kind:'rect',x:0,y:0,width:{ref:'W'},height:20}],
 } : undefined;
-const priorRow = ['2.8.0', '2.8.1', '2.8.2', '2.9.0'].includes(oldVersion) ? {
+const priorRow = ['2.8.0', '2.8.1', '2.8.2', '2.9.0', '2.9.1'].includes(oldVersion) ? {
   kind:'row',gap:12,items:[{item:{kind:'input',ref:'W'}},{item:{kind:'text',text:'Upgrade row'}}],
 } : undefined;
 (async () => {

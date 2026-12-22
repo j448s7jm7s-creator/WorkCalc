@@ -167,7 +167,7 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
           <label>Широчина <input id="width" value="650"></label>
           <img alt="Растерна схема" src="${largePNG()}" width="1600" height="1000">
           ${Array.from({ length:36 }, (_, i) => `<p style="height:3rem">Технически ред ${i+1}</p>`).join("")}
-          <svg width="1500" height="1800" data-workcalc-zoom role="img" aria-label="SVG схема">
+          <svg width="1500" height="1800" viewBox="0 0 1500 1800" style="width: 1500px !important; height: 1800px !important" data-workcalc-zoom role="img" aria-label="SVG схема">
             <rect id="bounds" x="0" y="0" width="1500" height="1800" fill="#187037"/>
           </svg>
           <p id="end">Край на документа</p>
@@ -188,18 +188,24 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
         const fit = await raster.evaluate(async image => {
           await image.decode();
           const bounds = image.getBoundingClientRect();
-          return { width:bounds.width, height:bounds.height, original:[image.naturalWidth,image.naturalHeight],
-            viewport:[innerWidth,innerHeight], horizontal:document.documentElement.scrollWidth };
+          return { width:bounds.width, height:bounds.height, center:bounds.x + bounds.width/2,
+            original:[image.naturalWidth,image.naturalHeight], viewport:[innerWidth,innerHeight],
+            horizontal:document.documentElement.scrollWidth };
         });
         assert.deepEqual(fit.original,[1600,1000]);
-        assert.ok(fit.width <= fit.viewport[0] && fit.height <= fit.viewport[1]);
+        assert.ok(fit.width <= fit.viewport[0]*.9 && fit.height <= fit.viewport[1]*.4);
+        assert.ok(Math.abs(fit.width / fit.height - 1.6) < .02);
+        assert.ok(Math.abs(fit.center - fit.viewport[0]/2) < 2);
         assert.ok(fit.horizontal <= fit.viewport[0]);
         const measure = await vector.evaluate(svg => {
           const block = svg.querySelector("#bounds").getBoundingClientRect();
           const viewport = svg.getBoundingClientRect();
-          return { drawing:[block.width,block.height], bounds:[viewport.width,viewport.height], dimensions:[innerWidth,innerHeight] };
+          return { drawing:[block.width,block.height], bounds:[viewport.width,viewport.height],
+            center:viewport.x + viewport.width/2, dimensions:[innerWidth,innerHeight] };
         });
-        assert.ok(measure.bounds.every((value,i) => value <= measure.dimensions[i]));
+        assert.ok(measure.bounds[0] <= measure.dimensions[0]*.9);
+        assert.ok(measure.bounds[1] <= measure.dimensions[1]*.4);
+        assert.ok(Math.abs(measure.center - measure.dimensions[0]/2) < 2);
         assert.ok(measure.drawing.every((value,i) => value <= measure.bounds[i] + 1));
         assert.ok(Math.abs(measure.drawing[0] / measure.drawing[1] - 1500/1800) < .01);
         assert.equal(await dialog.locator("#html-content").evaluate(el=>getComputedStyle(el).overflowY),"hidden");
@@ -209,20 +215,32 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
         assert.deepEqual(network, []);
         const tabs = [];
         context.on("page", opened => { tabs.push(opened); });
-        if (profile === "iPhone 13") await page.evaluate(() => { window.open = () => null; });
-        await frame.getByRole("link",{name:"Техническа спецификация"}).click();
+        const externalLink = frame.getByRole("link",{name:"Техническа спецификация"});
+        assert.equal(await externalLink.evaluate(anchor => {
+          const menu = new MouseEvent("contextmenu", { bubbles:true, cancelable:true });
+          return anchor.dispatchEvent(menu);
+        }),true, "The viewer leaves the context menu alone");
+        if (devices[profile].hasTouch) await externalLink.tap();
+        else await externalLink.click();
         const fallback = dialog.locator("#html-external");
         for (let attempt=0; !tabs.length && !await fallback.isVisible() && attempt<30; attempt++) await page.waitForTimeout(100);
-        if (profile === "iPhone 13") assert.equal(await fallback.isVisible(),true);
-        if (await fallback.isVisible()) await fallback.click();
+        assert.equal(await fallback.isVisible(),false, "A single tap or click should open a new tab");
         await page.waitForFunction(()=>document.querySelector("#html-dialog").open);
-        for (let attempt=0; !tabs.length && attempt<30; attempt++) await page.waitForTimeout(100);
         assert.equal(tabs.length,1);
         await tabs[0].getByRole("heading",{name:"Пробна спецификация"}).waitFor();
         assert.equal(await tabs[0].evaluate(()=>window.opener === null),true);
         assert.deepEqual(network,["/probe/manual"]);
         await tabs[0].close();
         assert.equal(await frame.getByRole("textbox",{name:"Широчина"}).inputValue(),"713");
+        if (profile === "iPhone 13") {
+          await page.evaluate(() => { window.open = () => null; });
+          await externalLink.tap();
+          await fallback.waitFor();
+          await fallback.click();
+          for (let attempt=0; tabs.length<2 && attempt<30; attempt++) await page.waitForTimeout(100);
+          await tabs[1].getByRole("heading",{name:"Пробна спецификация"}).waitFor();
+          await tabs[1].close();
+        }
 
         const route = page.url();
         assert.match(route,/#html=/);

@@ -31,7 +31,7 @@ await writeFile(new URL("version.json", dist), JSON.stringify({ version }) + "\n
 for (const file of await readdir(new URL("src/", root))) {
   if (!file.endsWith(".ts") || ["calculator-math.ts", "html-calculator-sandbox.ts"].includes(file)) continue;
   const source = await readFile(new URL(`src/${file}`, root), "utf8");
-  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-html-290"') : source;
+  const input = isolated && file === "runtime-config.ts" ? source.replace('"shopdraw"', '"workcalc-preview-html-292"') : source;
   await writeFile(new URL(file.replace(/\.ts$/, ".js"), dist), stripTypeScriptTypes(input));
 }
 

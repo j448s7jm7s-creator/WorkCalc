@@ -77,11 +77,25 @@ function bridgeScript(parentOrigin: string): string {
     let enabled = false;
     let receive;
     const saved = new Promise(resolve => { receive = resolve; });
+    // The bootstrap runs first. Imported scripts cannot read its capability
+    // or the outgoing message sent to the cross-origin host.
+    const linkKey = Array.from(crypto.getRandomValues(new Uint32Array(4)), word =>
+      word.toString(16).padStart(8, "0")).join("");
+    const post = parent.postMessage.bind(parent);
     const onMessage = event => {
-      if (event.source !== parent || event.origin !== host || event.data?.type !== namespace + ":state") return;
-      window.removeEventListener("message", onMessage);
-      enabled = event.data.saved === true;
-      receive(event.data.values);
+      if (event.source !== parent || event.origin !== host || !event.data) return;
+      if (event.data.type === namespace + ":viewport") {
+        const { width, height } = event.data;
+        if (typeof width === "number" && Number.isFinite(width) && width > 0 &&
+            typeof height === "number" && Number.isFinite(height) && height > 0) {
+          document.documentElement.style.setProperty("--workcalc-fit-width", Math.floor(width * .9) + "px");
+          document.documentElement.style.setProperty("--workcalc-fit-height", Math.floor(height * .4) + "px");
+        }
+      } else if (receive && event.data.type === namespace + ":state") {
+        enabled = event.data.saved === true;
+        receive(event.data.values);
+        receive = undefined;
+      }
     };
     window.addEventListener("message", onMessage);
     Object.defineProperty(window, "WorkCalc", { value: Object.freeze({
@@ -89,15 +103,11 @@ function bridgeScript(parentOrigin: string): string {
       save: async values => {
         await saved;
         if (!enabled) return false;
-        parent.postMessage({ type: namespace + ":save", values }, host);
+        post({ type: namespace + ":save", values }, host);
         return true;
       }
     }) });
-    // The port is created before any imported script executes. It is never
-    // exposed on window or sent back to the iframe.
-    const links = new MessageChannel();
-    const sendLink = links.port1.postMessage.bind(links.port1);
-    parent.postMessage({ type: namespace + ":ready" }, host, [links.port2]);
+    post({ type: namespace + ":ready", linkKey }, host);
     function linkAddress(event) {
       const anchor = event.composedPath().find(node => node instanceof Element && node.matches("a[href]"));
       return anchor?.getAttribute("href")?.trim() ?? "";
@@ -108,7 +118,9 @@ function bridgeScript(parentOrigin: string): string {
       event.preventDefault();
       if (/^https?[:][/][/]/i.test(href)) {
         event.stopImmediatePropagation();
-        if (event.isTrusted && (event.button === 0 || event.button === 1)) sendLink(href);
+        const primary = type === "click" && (event.button === 0 || event.button === -1);
+        const middle = type === "auxclick" && event.button === 1;
+        if (event.isTrusted && (primary || middle)) post({ type: namespace + ":link", linkKey, href }, host);
       }
     }, { capture: true });
     document.addEventListener("click", event => {
@@ -130,7 +142,8 @@ function bridgeScript(parentOrigin: string): string {
       function enhance(drawing) {
         if (enhanced.has(drawing) || drawing.parentElement?.closest("svg")) return;
         enhanced.add(drawing);
-        if (drawing.localName === "svg" && !drawing.hasAttribute("viewBox")) {
+        const vector = drawing.localName === "svg";
+        if (vector && !drawing.hasAttribute("viewBox")) {
           const width = drawing.getAttribute("width")?.replace(/px$/i, "");
           const height = drawing.getAttribute("height")?.replace(/px$/i, "");
           if (Number(width) > 0 && Number(height) > 0) drawing.setAttribute("viewBox", "0 0 " + width + " " + height);
@@ -146,6 +159,37 @@ function bridgeScript(parentOrigin: string): string {
         let fit;
         let originalStyle;
         const media = drawing.closest("picture") ?? drawing;
+        const preferred = drawing.getBoundingClientRect();
+        const marked = drawing.hasAttribute("data-workcalc-zoom");
+        const initialWidth = preferred.width;
+        function fitDrawing() {
+          if (zoom !== 1) return;
+          const source = vector ? drawing.viewBox.baseVal : drawing;
+          const width = drawing.localName === "img" ? drawing.naturalWidth : source.width;
+          const height = drawing.localName === "img" ? drawing.naturalHeight : source.height;
+          if (!width || !height || !Number.isFinite(width / height)) return;
+          if (!marked && preferred.width > 0 && preferred.width <= 44 && preferred.height <= 44) return;
+          const maximum = vector ? initialWidth || width : Math.min(width, initialWidth || width);
+          const ratio = width / height;
+          const style = drawing.style;
+          style.setProperty("display", "block", "important");
+          style.setProperty("box-sizing", "border-box", "important");
+          style.setProperty("margin-inline", "auto", "important");
+          style.setProperty("width", "min(90%, var(--workcalc-fit-width, 90vw), " + maximum +
+            "px, calc(var(--workcalc-fit-height, 40dvh) * " + ratio + "))", "important");
+          style.setProperty("height", "auto", "important");
+          style.setProperty("aspect-ratio", String(ratio), "important");
+          style.setProperty("min-inline-size", "0", "important");
+          style.setProperty("min-block-size", "0", "important");
+          style.setProperty("max-inline-size", "90%", "important");
+          style.setProperty("max-block-size", "var(--workcalc-fit-height, 40dvh)", "important");
+          if (!vector) style.setProperty("object-fit", "contain", "important");
+        }
+        fitDrawing();
+        if (drawing.localName === "img") drawing.addEventListener("load", fitDrawing);
+        if (vector || drawing.localName === "canvas") {
+          new MutationObserver(fitDrawing).observe(drawing, { attributes: true, attributeFilter: ["viewBox", "width", "height"] });
+        }
         function makeViewport() {
           const view = document.createElement("div");
           view.className = "workcalc-html-drawing-viewport";
@@ -164,6 +208,8 @@ function bridgeScript(parentOrigin: string): string {
             originalStyle = undefined;
             fit = undefined;
             viewport.scrollLeft = 0;
+            zoom = 1;
+            fitDrawing();
           } else {
             if (!fit) {
               const { width, height } = drawing.getBoundingClientRect();
@@ -179,7 +225,7 @@ function bridgeScript(parentOrigin: string): string {
           }
           zoom = next;
         }
-        if (drawing.hasAttribute("data-workcalc-zoom")) {
+        if (marked) {
           viewport = makeViewport();
           const actions = document.createElement("div");
           actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
@@ -251,7 +297,8 @@ export async function prepareHTMLCalculator(input: string, origin: string): Prom
   const preamble = `<meta http-equiv="Content-Security-Policy" content="${policy}">` +
     '<meta http-equiv="X-DNS-Prefetch-Control" content="off"><meta name="color-scheme" content="light dark">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<style>img,canvas,svg:not(svg svg){max-inline-size:100%!important;max-block-size:calc(100dvh - 2rem)!important;' +
+    '<style>a[href]{touch-action:manipulation}' +
+    'img,canvas,svg:not(svg svg){max-inline-size:90%!important;max-block-size:var(--workcalc-fit-height,40dvh)!important;' +
     'min-inline-size:0!important;min-block-size:0!important;touch-action:pan-x pan-y}' +
     'img,canvas{object-fit:contain!important}' +
     '.workcalc-html-drawing-viewport{display:block;max-inline-size:100%;overflow-x:auto;overflow-y:hidden}</style>' +

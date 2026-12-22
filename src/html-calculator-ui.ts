@@ -42,7 +42,7 @@ export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavi
   let generation = 0;
   let focus: HTMLElement | null = null;
   let ready = false;
-  let linkPort: MessagePort | undefined;
+  let linkKey: string | undefined;
   let initializing: Promise<unknown> | undefined;
   let libraryPosition: LibraryPosition | undefined;
 
@@ -66,20 +66,19 @@ export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavi
   function openExternalLink(address: unknown): void {
     const url = externalHTMLLink(address);
     if (!url || !panel.open || !current) return;
-    flush();
-    external.hidden = true;
-    // Some mobile browsers do not transfer transient activation across
-    // postMessage. Offer a native host link when a new tab cannot be opened.
-    if (navigator.userActivation?.isActive) {
-      const tab = window.open("about:blank", "_blank");
-      if (tab) {
-        try {
-          tab.opener = null;
-          tab.location.replace(url.href);
-          return;
-        } catch { tab.close(); }
-      }
+    // WebKit forwards the user gesture with Window.postMessage. Use it
+    // here before doing any asynchronous work or checking userActivation.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) {
+      try {
+        tab.opener = null;
+        tab.location.replace(url.href);
+        external.hidden = true;
+        flush();
+        return;
+      } catch { tab.close(); }
     }
+    flush();
     external.href = url.href;
     external.textContent = `Отвори ${url.host} в браузър`;
     external.hidden = false;
@@ -87,14 +86,34 @@ export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavi
   }
   external.addEventListener("click", () => { flush(); });
   const namespace = "workcalc-html-v1";
+  function sendViewport(): void {
+    if (!frame || !ready) return;
+    const box = frame.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const left = viewport?.offsetLeft ?? 0;
+    const top = viewport?.offsetTop ?? 0;
+    const right = left + (viewport?.width ?? window.innerWidth);
+    const bottom = top + (viewport?.height ?? window.innerHeight);
+    const width = Math.min(box.right, right) - Math.max(box.left, left);
+    const height = Math.min(box.bottom, bottom) - Math.max(box.top, top);
+    if (width > 0 && height > 0) {
+      frame.contentWindow?.postMessage({ type: namespace + ":viewport", width, height }, "*");
+    }
+  }
+  new ResizeObserver(sendViewport).observe(box);
+  window.visualViewport?.addEventListener("resize", sendViewport);
+  window.visualViewport?.addEventListener("scroll", sendViewport);
   window.addEventListener("message", event => {
     if (!frame || !current || event.source !== frame.contentWindow || event.origin !== "null" ||
       !event.data || typeof event.data !== "object") return;
-    if (event.data.type === namespace + ":ready" && !ready && event.ports.length === 1) {
+    if (event.data.type === namespace + ":ready" && !ready &&
+        typeof event.data.linkKey === "string" && /^[a-f0-9]{32}$/u.test(event.data.linkKey)) {
       ready = true;
-      const port = linkPort = event.ports[0];
-      port.onmessage = ({ data }) => { if (linkPort === port) openExternalLink(data); };
+      linkKey = event.data.linkKey;
       frame.contentWindow!.postMessage({ type: namespace + ":state", values: current.values, saved: !!current.id }, "*");
+      sendViewport();
+    } else if (event.data.type === namespace + ":link" && linkKey && event.data.linkKey === linkKey) {
+      openExternalLink(event.data.href);
     } else if (event.data.type === namespace + ":save" && ready && current.id) {
       try {
         pending = validateHTMLValues(event.data.values);
@@ -109,8 +128,7 @@ export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavi
   function reset(): void {
     generation++;
     ready = false;
-    linkPort?.close();
-    linkPort = undefined;
+    linkKey = undefined;
     external.hidden = true;
     external.removeAttribute("href");
     current = undefined;
@@ -172,8 +190,7 @@ export function setupHTMLCalculators(database: IDBDatabase, navigation: HTMLNavi
       if (frame !== displayed) return;
       if (loaded) {
         frame = undefined;
-        linkPort?.close();
-        linkPort = undefined;
+        linkKey = undefined;
         external.hidden = true;
         displayed.remove();
         status.textContent = "HTML калкулаторът опита да напусне изолирания изглед.";
