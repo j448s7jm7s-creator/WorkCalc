@@ -193,7 +193,7 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
             horizontal:document.documentElement.scrollWidth };
         });
         assert.deepEqual(fit.original,[1600,1000]);
-        assert.ok(fit.width <= fit.viewport[0]*.9 && fit.height <= fit.viewport[1]*.4);
+        assert.ok(fit.width <= fit.viewport[0]*.45 && fit.height <= fit.viewport[1]*.2);
         assert.ok(Math.abs(fit.width / fit.height - 1.6) < .02);
         assert.ok(Math.abs(fit.center - fit.viewport[0]/2) < 2);
         assert.ok(fit.horizontal <= fit.viewport[0]);
@@ -203,9 +203,13 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
           return { drawing:[block.width,block.height], bounds:[viewport.width,viewport.height],
             center:viewport.x + viewport.width/2, dimensions:[innerWidth,innerHeight] };
         });
-        assert.ok(measure.bounds[0] <= measure.dimensions[0]*.9);
-        assert.ok(measure.bounds[1] <= measure.dimensions[1]*.4);
+        assert.ok(measure.bounds[0] <= measure.dimensions[0]*.45);
+        assert.ok(measure.bounds[1] <= measure.dimensions[1]*.2);
         assert.ok(Math.abs(measure.center - measure.dimensions[0]/2) < 2);
+        const resetZoom = frame.getByRole("button",{name:"Побери чертежа"});
+        const decrease = frame.getByRole("button",{name:"Намали чертежа"});
+        assert.equal(await resetZoom.textContent(),"50%");
+        assert.equal(await decrease.isDisabled(),true);
         assert.ok(measure.drawing.every((value,i) => value <= measure.bounds[i] + 1));
         assert.ok(Math.abs(measure.drawing[0] / measure.drawing[1] - 1500/1800) < .01);
         assert.equal(await dialog.locator("#html-content").evaluate(el=>getComputedStyle(el).overflowY),"hidden");
@@ -280,9 +284,15 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
             await frame.getByRole("button",{name:"Побери чертежа"}).click();
           } finally { await client.detach(); }
         }
+        const heightAtMinimum = await vector.evaluate(svg=>Math.round(svg.getBoundingClientRect().height));
         await frame.getByRole("button",{name:"Увеличи чертежа"}).click();
         assert.equal(await vector.evaluate(svg=>getComputedStyle(svg.parentElement).overflowY),"hidden");
         assert.ok(await vector.evaluate(svg=>svg.getBoundingClientRect().height) > measure.bounds[1]);
+        assert.equal(await resetZoom.textContent(),"75%");
+        await resetZoom.click();
+        assert.equal(await decrease.isDisabled(),true);
+        assert.equal(await vector.evaluate(svg=>Math.round(svg.getBoundingClientRect().height)),heightAtMinimum);
+        await frame.getByRole("button",{name:"Увеличи чертежа"}).click();
 
         await page.reload();
         await frame.getByRole("textbox",{name:"Широчина"}).waitFor();

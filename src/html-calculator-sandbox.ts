@@ -139,6 +139,8 @@ function bridgeScript(parentOrigin: string): string {
     document.addEventListener("DOMContentLoaded", () => {
       const enhanced = new WeakSet();
       const drawings = "img, svg, canvas";
+      const minimumZoom = .5;
+      const maximumZoom = 4;
       function enhance(drawing) {
         if (enhanced.has(drawing) || drawing.parentElement?.closest("svg")) return;
         enhanced.add(drawing);
@@ -154,16 +156,19 @@ function bridgeScript(parentOrigin: string): string {
             } catch {}
           }
         }
-        let zoom = 1;
+        let zoom = minimumZoom;
         let viewport;
         let fit;
         let originalStyle;
+        let decrease;
+        let resetZoom;
+        let increase;
         const media = drawing.closest("picture") ?? drawing;
         const preferred = drawing.getBoundingClientRect();
         const marked = drawing.hasAttribute("data-workcalc-zoom");
         const initialWidth = preferred.width;
         function fitDrawing() {
-          if (zoom !== 1) return;
+          if (zoom !== minimumZoom) return;
           const source = vector ? drawing.viewBox.baseVal : drawing;
           const width = drawing.localName === "img" ? drawing.naturalWidth : source.width;
           const height = drawing.localName === "img" ? drawing.naturalHeight : source.height;
@@ -175,14 +180,15 @@ function bridgeScript(parentOrigin: string): string {
           style.setProperty("display", "block", "important");
           style.setProperty("box-sizing", "border-box", "important");
           style.setProperty("margin-inline", "auto", "important");
-          style.setProperty("width", "min(90%, var(--workcalc-fit-width, 90vw), " + maximum +
-            "px, calc(var(--workcalc-fit-height, 40dvh) * " + ratio + "))", "important");
+          // Start at the same minimum scale as the zoom-out control.
+          style.setProperty("width", "min(" + 90 * minimumZoom + "%, calc(var(--workcalc-fit-width, 90vw) * " + minimumZoom +
+            "), " + maximum * minimumZoom + "px, calc(var(--workcalc-fit-height, 40dvh) * " + ratio * minimumZoom + "))", "important");
           style.setProperty("height", "auto", "important");
           style.setProperty("aspect-ratio", String(ratio), "important");
           style.setProperty("min-inline-size", "0", "important");
           style.setProperty("min-block-size", "0", "important");
           style.setProperty("max-inline-size", "90%", "important");
-          style.setProperty("max-block-size", "var(--workcalc-fit-height, 40dvh)", "important");
+          style.setProperty("max-block-size", "calc(var(--workcalc-fit-height, 40dvh) * " + minimumZoom + ")", "important");
           if (!vector) style.setProperty("object-fit", "contain", "important");
         }
         fitDrawing();
@@ -200,15 +206,16 @@ function bridgeScript(parentOrigin: string): string {
           return view;
         }
         function scale(by) {
-          const next = Math.max(.5, Math.min(4, by));
-          if (next === 1) {
+          const next = Math.max(minimumZoom, Math.min(maximumZoom, by));
+          if (next === zoom) return;
+          if (next === minimumZoom) {
             if (originalStyle === undefined) return;
             if (originalStyle === null) drawing.removeAttribute("style");
             else drawing.setAttribute("style", originalStyle);
             originalStyle = undefined;
             fit = undefined;
             viewport.scrollLeft = 0;
-            zoom = 1;
+            zoom = minimumZoom;
             fitDrawing();
           } else {
             if (!fit) {
@@ -218,27 +225,40 @@ function bridgeScript(parentOrigin: string): string {
               originalStyle = drawing.getAttribute("style");
             }
             viewport ??= makeViewport();
-            drawing.style.setProperty("width", fit.width * next + "px", "important");
-            drawing.style.setProperty("height", fit.height * next + "px", "important");
+            const relative = next / minimumZoom;
+            drawing.style.setProperty("width", fit.width * relative + "px", "important");
+            drawing.style.setProperty("height", fit.height * relative + "px", "important");
             drawing.style.setProperty("max-inline-size", "none", "important");
             drawing.style.setProperty("max-block-size", "none", "important");
           }
           zoom = next;
+          updateZoomControls();
+        }
+        function updateZoomControls() {
+          if (!resetZoom) return;
+          decrease.disabled = zoom === minimumZoom;
+          increase.disabled = zoom === maximumZoom;
+          resetZoom.textContent = Math.round(100 * zoom) + "%";
         }
         if (marked) {
           viewport = makeViewport();
           const actions = document.createElement("div");
           actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
           viewport.before(actions);
-          for (const [label, caption, delta] of [["−","Намали чертежа",-.25], ["100%","Побери чертежа",0], ["+","Увеличи чертежа",.25]]) {
+          function zoomButton(label, caption, onClick) {
             const button = document.createElement("button");
             button.type = "button";
             button.textContent = label;
             button.setAttribute("aria-label", caption);
             button.style.cssText = "min-width:44px;min-height:44px;font:inherit";
-            button.addEventListener("click", () => scale(delta ? zoom + delta : 1));
+            button.addEventListener("click", onClick);
             actions.append(button);
+            return button;
           }
+          decrease = zoomButton("−", "Намали чертежа", () => scale(zoom - .25));
+          resetZoom = zoomButton("", "Побери чертежа", () => scale(minimumZoom));
+          increase = zoomButton("+", "Увеличи чертежа", () => scale(zoom + .25));
+          updateZoomControls();
         }
         let gesture;
         function distance(event) {

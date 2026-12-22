@@ -57,7 +57,7 @@ test(`explicit and automatic choice controls at iPhone width in ${engine}`, { ti
     page.on("pageerror", error => errors.push(error.message));
     const reply = await page.goto(url);
     assert.equal(reply.status(), 200);
-    assert.equal(await page.locator("#app-version").textContent(), "2.9.2");
+    assert.equal(await page.locator("#app-version").textContent(), "2.9.3");
     await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated");
     const screen = page.locator("#calculators-dialog");
     const save = async name => {
