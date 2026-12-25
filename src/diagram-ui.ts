@@ -2,6 +2,7 @@ import { autoDiagramBox, diagramScene, shown, svgNode } from "./diagram-svg.js";
 import type { DiagramLookup, ViewBox } from "./diagram-svg.js";
 import { validDiagram } from "./diagram-format.js";
 import type { Diagram } from "./diagram-format.js";
+import { watchPinch } from "./pinch-zoom.js";
 
 function button(title: string, action: () => void, text = title): HTMLButtonElement {
   const button = document.createElement("button");
@@ -29,6 +30,10 @@ function chart(diagram: Diagram) {
   function viewport(): void {
     if (!frame || !scene) return;
     const width = frame.width / zoom, height = frame.height / zoom;
+    element.classList.toggle("diagram-magnified", zoom > 1);
+    const limitX = (frame.width - width) / 2, limitY = (frame.height - height) / 2;
+    x = Math.max(-limitX, Math.min(limitX, x));
+    y = Math.max(-limitY, Math.min(limitY, y));
     svg.setAttribute("viewBox", [frame.x + (frame.width - width) / 2 + x, frame.y + (frame.height - height) / 2 + y, width, height].join(" "));
     const pixelsPerUnit = Math.min(svg.clientWidth / width, svg.clientHeight / height);
     if (pixelsPerUnit > 0) for (const { label, px } of scene.texts) {
@@ -39,13 +44,12 @@ function chart(diagram: Diagram) {
   const resize = new ResizeObserver(viewport);
   resize.observe(element);
 
-  return {
+  const view = {
     element, svg,
     update(read: DiagramLookup): void {
       cancelAnimationFrame(pending);
       scene = diagramScene(diagram, read);
       frame = scene.box;
-      zoom = 1; x = 0; y = 0;
       const title = svgNode("title");
       title.textContent = diagram.title;
       svg.replaceChildren(title, ...(scene.defs ? [scene.defs] : []), scene.body);
@@ -74,14 +78,31 @@ function chart(diagram: Diagram) {
       if (!frame || zoom === 1) return;
       const scale = svg.getScreenCTM()?.a;
       if (!scale || scale <= 0) return;
-      const limitX = frame.width * (1 - 1 / zoom) / 2;
-      const limitY = frame.height * (1 - 1 / zoom) / 2;
-      x = Math.max(-limitX, Math.min(limitX, x - dx / scale));
-      y = Math.max(-limitY, Math.min(limitY, y - dy / scale));
+      x -= dx / scale;
+      y -= dy / scale;
       viewport();
     },
     dispose(): void { cancelAnimationFrame(pending); resize.disconnect(); },
   };
+  const pointers = new Map<number, { x: number; y: number }>();
+  element.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    element.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  });
+  element.addEventListener("pointermove", event => {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    if (pointers.size === 1) view.pan(event.clientX - pointer.x, event.clientY - pointer.y);
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  });
+  element.addEventListener("lostpointercapture", event => { pointers.delete(event.pointerId); });
+  watchPinch(element, (factor, from, to) => {
+    view.setZoom(factor);
+    view.pan(to.x - from.x, to.y - from.y);
+  });
+  return view;
 }
 
 function fullscreen(diagram: Diagram, read: DiagramLookup): HTMLDialogElement {
@@ -97,19 +118,6 @@ function fullscreen(diagram: Diagram, read: DiagramLookup): HTMLDialogElement {
     button("Увеличи чертежа", () => view.setZoom(1.25), "+"), button("Побери чертежа", view.fit, "Побери"));
   view.element.tabIndex = 0;
   view.element.setAttribute("aria-label", "Поле на чертежа");
-  let pointer: { id: number; x: number; y: number } | undefined;
-  view.element.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    view.element.setPointerCapture(event.pointerId);
-    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  });
-  view.element.addEventListener("pointermove", event => {
-    if (pointer?.id !== event.pointerId) return;
-    view.pan(event.clientX - pointer.x, event.clientY - pointer.y);
-    pointer.x = event.clientX;
-    pointer.y = event.clientY;
-  });
-  view.element.addEventListener("lostpointercapture", () => { pointer = undefined; });
   view.element.addEventListener("keydown", event => {
     const offsets: Record<string, [number, number]> = {
       ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40],

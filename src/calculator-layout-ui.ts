@@ -11,6 +11,7 @@ import type { LayoutItem } from "./calculator-layout.js";
 import { CalculatorError } from "./calculator.js";
 import type { Calculator } from "./calculator.js";
 import { diagramSources, validDiagram } from "./diagram-format.js";
+import { watchPinch } from "./pinch-zoom.js";
 
 const contentLabels = {
   section: "Секция", subtitle: "Подзаглавие", text: "Пояснение", richText: "Форматиран текст",
@@ -23,24 +24,53 @@ function showImage(source: Blob | string, alt: string): void {
   dialog.className = "calculator-image-dialog";
   dialog.setAttribute("aria-label", alt || "Изображение на калкулатора");
   const controls = document.createElement("div");
-  const zoom = button("Действителен размер", () => {
-    const actual = dialog.classList.toggle("actual-image");
-    const label = actual ? "Побери на екрана" : "Действителен размер";
-    zoom.textContent = label;
-    zoom.setAttribute("aria-label", label);
-  });
+  const viewport = document.createElement("div");
+  viewport.className = "calculator-image-viewport";
   const image = document.createElement("img");
   image.alt = alt;
   const url = typeof source === "string" ? source : URL.createObjectURL(source);
-  image.src = url;
+  let fitWidth = 0;
+  let ratio = 1;
+  let scale = 1;
+  const zoom = button("Действителен размер", () => {
+    resize(scale === 1 ? image.naturalWidth / fitWidth : 1);
+  });
+  zoom.disabled = true;
+  function resize(next: number): void {
+    if (!fitWidth) return;
+    scale = Math.max(1, Math.min(Math.max(8, image.naturalWidth / fitWidth), next));
+    image.style.width = `${fitWidth * scale}px`;
+    image.style.height = `${fitWidth * scale / ratio}px`;
+    if (scale === 1) viewport.scrollTo(0, 0);
+    const label = scale > 1 ? "Побери на екрана" : "Действителен размер";
+    zoom.textContent = label;
+    zoom.setAttribute("aria-label", label);
+  }
+  image.addEventListener("load", () => {
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    ratio = image.naturalWidth / image.naturalHeight;
+    fitWidth = Math.min(image.naturalWidth, viewport.clientWidth, viewport.clientHeight * ratio);
+    resize(1);
+    zoom.disabled = fitWidth >= image.naturalWidth;
+  }, { once: true });
+  watchPinch(viewport, (factor, from, to) => {
+    const before = image.getBoundingClientRect();
+    resize(scale * factor);
+    if (scale === 1 || !before.width) return;
+    const after = image.getBoundingClientRect();
+    viewport.scrollBy(after.left + (from.x - before.left) * after.width / before.width - to.x,
+      after.top + (from.y - before.top) * after.height / before.height - to.y);
+  });
   controls.append(zoom, button("Затвори", () => dialog.close()));
-  dialog.append(controls, image);
+  viewport.append(image);
+  dialog.append(controls, viewport);
   document.body.append(dialog);
   dialog.addEventListener("close", () => {
     if (typeof source !== "string") URL.revokeObjectURL(url);
     dialog.remove();
   }, { once: true });
   dialog.showModal();
+  image.src = url;
 }
 
 function externalLink(link: HTMLAnchorElement, href: string): void {

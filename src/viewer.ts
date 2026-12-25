@@ -1,5 +1,6 @@
 import { attachDocumentLinks } from "./document-links-ui.js";
 import { loadPDF } from "./pdf.js";
+import { watchPinch } from "./pinch-zoom.js";
 // @ts-expect-error The vendored browser viewer has no adjacent TypeScript declaration.
 import { EventBus, PDFViewer } from "./pdfjs/pdf_viewer.mjs";
 import { readPDF, saveLastPage, savePDFPosition } from "./storage.js";
@@ -45,7 +46,7 @@ async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, l
   let task: ReturnType<typeof loadPDF> | undefined;
   let viewer: InstanceType<typeof PDFViewer> | undefined;
   let initialized = false;
-  let lastPage = entry?.lastPage ?? 1;
+  let lastPage = entry?.lastPage ?? entry?.pdfPosition?.pageNumber ?? 1;
   let position: PDFPosition | undefined;
   let positionTimer: number | undefined;
   function persistPosition(): void {
@@ -117,9 +118,8 @@ async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, l
 
     task = loadPDF(blob);
     const pdf = await task.promise;
-    const saved = entry?.pdfPosition;
-    const anchor = saved && saved.pageNumber >= 1 && saved.pageNumber <= pdf.numPages
-      ? await pdf.getPage(saved.pageNumber).catch(() => undefined) : undefined;
+    lastPage = Math.max(1, Math.min(lastPage, pdf.numPages));
+    const anchor = lastPage > 1 ? await pdf.getPage(lastPage).catch(() => undefined) : undefined;
     if (signal.aborted || !dialog.open) return;
     viewer = new PDFViewer({
       container,
@@ -136,19 +136,13 @@ async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, l
     eventBus.on("pagesinit", () => {
       if (!viewer || signal.aborted) return;
       status.textContent = "";
-      viewer.currentScaleValue = "page-width";
-      lastPage = Math.max(1, Math.min(lastPage, pdf.numPages));
       viewer.currentPageNumber = lastPage;
-      if (saved && anchor) {
-        const pageView = viewer.getPageView(saved.pageNumber - 1);
+      if (anchor) {
+        const pageView = viewer.getPageView(lastPage - 1);
         if (!pageView.pdfPage) pageView.setPdfPage(anchor);
-        viewer.currentScaleValue = saved.scale;
-        viewer.scrollPageIntoView({
-          pageNumber: saved.pageNumber,
-          destArray: [null, { name: "XYZ" }, saved.left, saved.top, null],
-          ignoreDestinationZoom: true,
-        });
       }
+      viewer.currentScaleValue = "page-fit";
+      viewer.scrollPageIntoView({ pageNumber: lastPage });
       page.textContent = `${lastPage} / ${pdf.numPages}`;
       smaller.disabled = larger.disabled = false;
       initialized = true;
@@ -169,7 +163,7 @@ async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, l
         pageNumber: location.pageNumber,
         left: location.left,
         top: location.top,
-        scale: typeof location.scale === "number" ? viewer.currentScale : "page-width",
+        scale: viewer.currentScale,
       };
       window.clearTimeout(positionTimer);
       positionTimer = window.setTimeout(persistPosition, 250);
@@ -183,46 +177,29 @@ async function viewPDF(name: string, getBlob: () => Promise<Blob | undefined>, l
     });
     smaller.onclick = () => viewer?.updateScale({ steps: -1 });
     larger.onclick = () => viewer?.updateScale({ steps: 1 });
-    installPinch(container, signal, (factor, origin) => {
-      viewer?.updateScale({ scaleFactor: factor, drawingDelay: 100, origin });
-    });
+    let frame = 0;
+    let factor = 1;
+    let first: { x: number; y: number };
+    let last: typeof first;
+    watchPinch(container, (by, from, to) => {
+      if (!initialized) return;
+      factor *= by;
+      last = to;
+      if (frame) return;
+      first = from;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const bounds = container.getBoundingClientRect();
+        viewer?.updateScale({ scaleFactor: factor, drawingDelay: 100, origin: [
+          first.x - bounds.left + container.offsetLeft, first.y - bounds.top + container.offsetTop,
+        ] });
+        container.scrollBy(first.x - last.x, first.y - last.y);
+        factor = 1;
+      });
+    }, signal);
+    signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
   } catch {
     void task?.destroy().catch(() => {});
     if (!signal.aborted) status.textContent = "PDF файлът не може да бъде отворен. Възможно е да е повреден или защитен с парола.";
   }
-}
-
-function installPinch(element: HTMLElement, signal: AbortSignal, zoom: (factor: number, origin: number[]) => void): void {
-  let previous = 0;
-  let frame = 0;
-  let factor = 1;
-  let origin = [0, 0];
-  const distance = (touches: TouchList) =>
-    Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
-
-  element.addEventListener("touchstart", event => {
-    if (event.touches.length !== 2) return;
-    previous = distance(event.touches);
-    if (event.cancelable) event.preventDefault();
-  }, { passive: false, signal });
-  element.addEventListener("touchmove", event => {
-    if (event.touches.length !== 2) return;
-    if (event.cancelable) event.preventDefault();
-    const next = distance(event.touches);
-    if (previous > 0 && next > 0) {
-      factor *= next / previous;
-      const [a, b] = [event.touches[0], event.touches[1]];
-      origin = [(a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2];
-      if (!frame) frame = requestAnimationFrame(() => {
-        frame = 0;
-        zoom(factor, origin);
-        factor = 1;
-      });
-    }
-    previous = next;
-  }, { passive: false, signal });
-  for (const type of ["touchend", "touchcancel"]) {
-    element.addEventListener(type, () => { previous = 0; }, { signal });
-  }
-  signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
 }

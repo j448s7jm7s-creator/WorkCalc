@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { pinch } from "./pinch-fixture.mjs";
 import { crc32, deflateSync } from "node:zlib";
 import { test } from "node:test";
 
@@ -215,6 +216,32 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
         assert.equal(await dialog.locator("#html-content").evaluate(el=>getComputedStyle(el).overflowY),"hidden");
         assert.ok(await dialog.evaluate(el => Math.abs(el.clientWidth - innerWidth) <= 4));
 
+        const height = locator => locator.evaluate(el => el.getBoundingClientRect().height);
+        const originalViewport = page.viewportSize();
+        const narrow = { width: Math.min(originalViewport.width, 420), height: originalViewport.height - 180 };
+        await page.setViewportSize(narrow);
+        for (const [drawing, initial] of [[raster, fit.height], [vector, measure.bounds[1]]]) {
+          assert.ok(Math.abs(await height(drawing) - initial) < 1, "The fit is fixed after opening");
+          // A moving visual viewport can make the client-coordinate span
+          // contract while the fingers are moving apart on the screen.
+          assert.deepEqual(await pinch(drawing, { screen: 6, client: .65 }),
+            { nativeSuppressed: true, singlePrevented: false });
+          const enlarged = await height(drawing);
+          assert.ok(enlarged > initial * 5, "Spreading increases size even when client coordinates contract");
+          await page.setViewportSize({ ...narrow, height: narrow.height + 70 });
+          assert.ok(Math.abs(await height(drawing) - enlarged) < 1, "A viewport resize leaves manual zoom intact");
+          await page.setViewportSize(narrow);
+          const viewport = drawing.locator("..");
+          await viewport.evaluate(el => el.scrollTo(0, 0));
+          await pinch(drawing, { screen: 1, slide: -65 });
+          assert.equal(await viewport.evaluate(el => el.scrollLeft > 0 && el.scrollTop > 0), true);
+          await pinch(drawing, { screen: .5, client: 1.3 });
+          assert.ok(await height(drawing) < enlarged && await height(drawing) > initial);
+          await pinch(drawing, { screen: .2, legacy: true });
+          assert.ok(Math.abs(await height(drawing) - initial) < 1, "Safari gesture fallback returns to the same fit");
+        }
+        await page.setViewportSize(originalViewport);
+
         await frame.getByRole("textbox",{name:"Широчина"}).fill("713");
         assert.deepEqual(network, []);
         const tabs = [];
@@ -279,14 +306,17 @@ test("library HTML documents, offline inputs and sandbox in " + engine, { timeou
             await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(45)});
             // Keep the second movement after touch events have reached the frame.
             await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(60)});
+            const expanded = await height(vector);
+            assert.ok(expanded > measure.bounds[1]);
+            await client.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(34)});
             await client.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-            assert.ok(await vector.evaluate(svg=>svg.getBoundingClientRect().height) > measure.bounds[1]);
+            assert.ok(await height(vector) < expanded && await height(vector) > measure.bounds[1]);
             await frame.getByRole("button",{name:"Побери чертежа"}).click();
           } finally { await client.detach(); }
         }
         const heightAtMinimum = await vector.evaluate(svg=>Math.round(svg.getBoundingClientRect().height));
         await frame.getByRole("button",{name:"Увеличи чертежа"}).click();
-        assert.equal(await vector.evaluate(svg=>getComputedStyle(svg.parentElement).overflowY),"hidden");
+        assert.equal(await vector.evaluate(svg=>getComputedStyle(svg.parentElement).overflowY),"auto");
         assert.ok(await vector.evaluate(svg=>svg.getBoundingClientRect().height) > measure.bounds[1]);
         assert.equal(await resetZoom.textContent(),"75%");
         await resetZoom.click();

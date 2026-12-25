@@ -2,6 +2,8 @@ import { parse, parseFragment, serialize } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { externalHTMLLink, HTMLCalculatorError, validateHTMLSource } from "./html-calculator-format.js";
 
+import { watchPinch } from "./pinch-zoom.js";
+
 type Parent = DefaultTreeAdapterTypes.ParentNode;
 type Element = DefaultTreeAdapterTypes.Element;
 const omitted = new Set(["base", "link", "iframe", "frame", "frameset", "fencedframe", "portal", "object", "embed", "applet"]);
@@ -76,6 +78,8 @@ function bridgeScript(parentOrigin: string): string {
     const host = ${JSON.stringify(parentOrigin)};
     let enabled = false;
     let receive;
+    let viewportSize;
+    const waitingForFit = new Set();
     const saved = new Promise(resolve => { receive = resolve; });
     // The bootstrap runs first. Imported scripts cannot read its capability
     // or the outgoing message sent to the cross-origin host.
@@ -88,8 +92,10 @@ function bridgeScript(parentOrigin: string): string {
         const { width, height } = event.data;
         if (typeof width === "number" && Number.isFinite(width) && width > 0 &&
             typeof height === "number" && Number.isFinite(height) && height > 0) {
+          viewportSize = { width, height };
           document.documentElement.style.setProperty("--workcalc-fit-width", Math.floor(width * .9) + "px");
           document.documentElement.style.setProperty("--workcalc-fit-height", Math.floor(height * .4) + "px");
+          waitingForFit.forEach(fit => fit());
         }
       } else if (receive && event.data.type === namespace + ":state") {
         enabled = event.data.saved === true;
@@ -141,6 +147,7 @@ function bridgeScript(parentOrigin: string): string {
       const drawings = "img, svg, canvas";
       const minimumZoom = .5;
       const maximumZoom = 4;
+      const watchPinch = ${watchPinch.toString()};
       function enhance(drawing) {
         if (enhanced.has(drawing) || drawing.parentElement?.closest("svg")) return;
         enhanced.add(drawing);
@@ -156,133 +163,100 @@ function bridgeScript(parentOrigin: string): string {
             } catch {}
           }
         }
-        let zoom = minimumZoom;
-        let viewport;
-        let fit;
-        let originalStyle;
-        let decrease;
-        let resetZoom;
-        let increase;
-        const media = drawing.closest("picture") ?? drawing;
-        const preferred = drawing.getBoundingClientRect();
         const marked = drawing.hasAttribute("data-workcalc-zoom");
-        const initialWidth = preferred.width;
+        const media = drawing.closest("picture") ?? drawing;
+        const resize = new ResizeObserver(fitDrawing);
+        const attributes = new MutationObserver(fitDrawing);
+        const style = drawing.style;
+        let zoom = minimumZoom;
+
         function fitDrawing() {
-          if (zoom !== minimumZoom) return;
+          if (!viewportSize) { waitingForFit.add(fitDrawing); return; }
+          waitingForFit.delete(fitDrawing);
           const source = vector ? drawing.viewBox.baseVal : drawing;
           const width = drawing.localName === "img" ? drawing.naturalWidth : source.width;
           const height = drawing.localName === "img" ? drawing.naturalHeight : source.height;
-          if (!width || !height || !Number.isFinite(width / height)) return;
-          if (!marked && preferred.width > 0 && preferred.width <= 44 && preferred.height <= 44) return;
-          const maximum = vector ? initialWidth || width : Math.min(width, initialWidth || width);
+          const preferred = drawing.getBoundingClientRect();
+          if (drawing.isConnected && (!width || !height || !preferred.width || !preferred.height)) return;
+          resize.disconnect();
+          attributes.disconnect();
+          drawing.removeEventListener("load", fitDrawing);
+          if (!drawing.isConnected || (!marked && preferred.width <= 44 && preferred.height <= 44)) return;
+          prepareDrawing(width, height, preferred.width);
+        }
+
+        function prepareDrawing(width, height, preferredWidth) {
           const ratio = width / height;
-          const style = drawing.style;
+          const maximum = vector ? preferredWidth : Math.min(width, preferredWidth);
+          const viewport = document.createElement("div");
+          viewport.className = "workcalc-html-drawing-viewport";
+          viewport.tabIndex = 0;
+          viewport.setAttribute("aria-label", "Мащабируем чертеж");
+          media.before(viewport);
+          viewport.append(media);
+          const fitWidth = Math.min(maximum, viewport.clientWidth * .9, viewportSize.width * .9,
+            viewportSize.height * .4 * ratio) * minimumZoom;
+          const fitHeight = fitWidth / ratio;
           style.setProperty("display", "block", "important");
           style.setProperty("box-sizing", "border-box", "important");
           style.setProperty("margin-inline", "auto", "important");
-          // Start at the same minimum scale as the zoom-out control.
-          style.setProperty("width", "min(" + 90 * minimumZoom + "%, calc(var(--workcalc-fit-width, 90vw) * " + minimumZoom +
-            "), " + maximum * minimumZoom + "px, calc(var(--workcalc-fit-height, 40dvh) * " + ratio * minimumZoom + "))", "important");
-          style.setProperty("height", "auto", "important");
-          style.setProperty("aspect-ratio", String(ratio), "important");
-          style.setProperty("min-inline-size", "0", "important");
-          style.setProperty("min-block-size", "0", "important");
-          style.setProperty("max-inline-size", "90%", "important");
-          style.setProperty("max-block-size", "calc(var(--workcalc-fit-height, 40dvh) * " + minimumZoom + ")", "important");
+          style.setProperty("margin-block", "0", "important");
+          style.setProperty("max-inline-size", "none", "important");
+          style.setProperty("max-block-size", "none", "important");
           if (!vector) style.setProperty("object-fit", "contain", "important");
-        }
-        fitDrawing();
-        if (drawing.localName === "img") drawing.addEventListener("load", fitDrawing);
-        if (vector || drawing.localName === "canvas") {
-          new MutationObserver(fitDrawing).observe(drawing, { attributes: true, attributeFilter: ["viewBox", "width", "height"] });
-        }
-        function makeViewport() {
-          const view = document.createElement("div");
-          view.className = "workcalc-html-drawing-viewport";
-          view.tabIndex = 0;
-          view.setAttribute("aria-label", "Мащабируем чертеж");
-          media.before(view);
-          view.append(media);
-          return view;
-        }
-        function scale(by) {
-          const next = Math.max(minimumZoom, Math.min(maximumZoom, by));
-          if (next === zoom) return;
-          if (next === minimumZoom) {
-            if (originalStyle === undefined) return;
-            if (originalStyle === null) drawing.removeAttribute("style");
-            else drawing.setAttribute("style", originalStyle);
-            originalStyle = undefined;
-            fit = undefined;
-            viewport.scrollLeft = 0;
-            zoom = minimumZoom;
-            fitDrawing();
-          } else {
-            if (!fit) {
-              const { width, height } = drawing.getBoundingClientRect();
-              if (!width || !height) return;
-              fit = { width, height };
-              originalStyle = drawing.getAttribute("style");
-            }
-            viewport ??= makeViewport();
+
+          let decrease, resetZoom, increase;
+          function scale(by, from, to) {
+            const next = Math.max(minimumZoom, Math.min(maximumZoom, by));
+            const before = from && drawing.getBoundingClientRect();
             const relative = next / minimumZoom;
-            drawing.style.setProperty("width", fit.width * relative + "px", "important");
-            drawing.style.setProperty("height", fit.height * relative + "px", "important");
-            drawing.style.setProperty("max-inline-size", "none", "important");
-            drawing.style.setProperty("max-block-size", "none", "important");
+            const drawingHeight = fitHeight * relative;
+            style.setProperty("width", fitWidth * relative + "px", "important");
+            style.setProperty("height", drawingHeight + "px", "important");
+            // Internal panning only has a vertical range when the drawing is
+            // enlarged past the visible area. Normal page scrolling can chain.
+            viewport.style.setProperty("height", Math.min(drawingHeight,
+              Math.max(fitHeight, viewportSize.height * .65)) + "px", "important");
+            zoom = next;
+            if (next === minimumZoom) {
+              viewport.scrollTo(0, 0);
+            } else if (before && to) {
+              const after = drawing.getBoundingClientRect();
+              viewport.scrollBy(after.left + (from.x - before.left) * after.width / before.width - to.x,
+                after.top + (from.y - before.top) * after.height / before.height - to.y);
+            }
+            if (resetZoom) {
+              decrease.disabled = zoom === minimumZoom;
+              increase.disabled = zoom === maximumZoom;
+              resetZoom.textContent = Math.round(100 * zoom) + "%";
+            }
           }
-          zoom = next;
-          updateZoomControls();
-        }
-        function updateZoomControls() {
-          if (!resetZoom) return;
-          decrease.disabled = zoom === minimumZoom;
-          increase.disabled = zoom === maximumZoom;
-          resetZoom.textContent = Math.round(100 * zoom) + "%";
-        }
-        if (marked) {
-          viewport = makeViewport();
-          const actions = document.createElement("div");
-          actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
-          viewport.before(actions);
-          function zoomButton(label, caption, onClick) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.textContent = label;
-            button.setAttribute("aria-label", caption);
-            button.style.cssText = "min-width:44px;min-height:44px;font:inherit";
-            button.addEventListener("click", onClick);
-            actions.append(button);
-            return button;
+          if (marked) {
+            const actions = document.createElement("div");
+            actions.style.cssText = "display:flex;flex-wrap:wrap;gap:.35rem;margin:.35rem 0";
+            viewport.before(actions);
+            function zoomButton(label, caption, onClick) {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = label;
+              button.setAttribute("aria-label", caption);
+              button.style.cssText = "min-width:44px;min-height:44px;font:inherit";
+              button.addEventListener("click", onClick);
+              actions.append(button);
+              return button;
+            }
+            decrease = zoomButton("−", "Намали чертежа", () => scale(zoom - .25));
+            resetZoom = zoomButton("", "Побери чертежа", () => scale(minimumZoom));
+            increase = zoomButton("+", "Увеличи чертежа", () => scale(zoom + .25));
           }
-          decrease = zoomButton("−", "Намали чертежа", () => scale(zoom - .25));
-          resetZoom = zoomButton("", "Побери чертежа", () => scale(minimumZoom));
-          increase = zoomButton("+", "Увеличи чертежа", () => scale(zoom + .25));
-          updateZoomControls();
+          scale(minimumZoom);
+          watchPinch(viewport, (factor, from, to) => scale(zoom * factor, from, to));
         }
-        let gesture;
-        function distance(event) {
-          const a = event.touches[0], b = event.touches[1];
-          return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-        }
-        drawing.addEventListener("touchstart", event => {
-          if (event.touches.length !== 2) return;
-          const start = distance(event);
-          if (!start) return;
-          gesture = { start, zoom };
-          if (event.cancelable) event.preventDefault();
-        }, { passive: false });
-        drawing.addEventListener("touchmove", event => {
-          if (!gesture || event.touches.length !== 2) return;
-          if (event.cancelable) event.preventDefault();
-          scale(gesture.zoom * distance(event) / gesture.start);
-        }, { passive: false });
-        drawing.addEventListener("touchend", () => { gesture = undefined; }, { passive: true });
-        drawing.addEventListener("touchcancel", () => { gesture = undefined; }, { passive: true });
-        // WebKit can deliver a separate gesture event before the touchmove.
-        for (const name of ["gesturestart", "gesturechange"]) drawing.addEventListener(name, event => {
-          if (gesture && event.cancelable) event.preventDefault();
-        }, { passive: false });
+
+        resize.observe(drawing);
+        if (drawing.localName === "img") drawing.addEventListener("load", fitDrawing);
+        else attributes.observe(drawing, { attributes: true, attributeFilter: ["viewBox", "width", "height"] });
+        fitDrawing();
       }
       document.querySelectorAll(drawings).forEach(enhance);
       new MutationObserver(records => {
@@ -321,7 +295,7 @@ export async function prepareHTMLCalculator(input: string, origin: string): Prom
     'img,canvas,svg:not(svg svg){max-inline-size:90%!important;max-block-size:var(--workcalc-fit-height,40dvh)!important;' +
     'min-inline-size:0!important;min-block-size:0!important;touch-action:pan-x pan-y}' +
     'img,canvas{object-fit:contain!important}' +
-    '.workcalc-html-drawing-viewport{display:block;max-inline-size:100%;overflow-x:auto;overflow-y:hidden}</style>' +
+    '.workcalc-html-drawing-viewport{display:block;max-inline-size:100%;overflow:auto;touch-action:pan-x pan-y;overflow-anchor:none}</style>' +
     `<script>${bootstrap}</script>`;
   const html = tree.childNodes.find((node): node is Element => "tagName" in node && node.tagName === "html")!;
   const head = html.childNodes.find((node): node is Element => "tagName" in node && node.tagName === "head")!;
